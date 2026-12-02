@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+:root {
+  --canvas: #f4f5f2;
+  --surface: #ffffff;
+  --surface-subtle: #eef0ec;
+  --surface-raised: #fafbf9;
+  --ink: #18211f;
+  --ink-secondary: #5f6b67;
+  --ink-tertiary: #89928f;
+  --line: #cbd1cc;
+  --line-strong: #aab2ae;
+  --accent: #2d59d9;
+  --accent-hover: #244ab8;
+  --accent-soft: #e7edff;
+  --highlight: #f2d55c;
+  --highlight-soft: #fcf5c9;
+  --success: #2f7a55;
+  --success-soft: #e7f3ec;
+  --warning: #a96b17;
+  --warning-soft: #fff1d6;
+  --danger: #b8443c;
+  --danger-soft: #fbe9e7;
+
+  --font-ui: "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+  --font-data: "SFMono-Regular", "Cascadia Code", "Roboto Mono", monospace;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-raised: var(--surface-raised);
+  --color-ink: var(--ink);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-tertiary: var(--ink-tertiary);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-highlight: var(--highlight);
+  --color-highlight-soft: var(--highlight-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-data);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    background: var(--canvas);
+  }
+
+  body {
+    margin: 0;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 16px;
+    line-height: 26px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  input,
+  textarea {
+    font: inherit;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

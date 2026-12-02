@@ -1,0 +1,456 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+  id="Definitions_ClassPulseLite"
+  targetNamespace="http://classpulse.local/bpmn">
+  <bpmn:collaboration id="Collaboration_ClassPulseLite">
+    <bpmn:participant id="Participant_ClassPulseLite" name="课脉 Lite 当前业务流程" processRef="Process_ClassPulseLite" />
+  </bpmn:collaboration>
+
+  <bpmn:process id="Process_ClassPulseLite" name="课脉 Lite 当前业务流程" isExecutable="false">
+    <bpmn:documentation>
+      当前 As-Is 主流程。真实文件上传、PPTX/PDF 解析、概念与重点生成、知识地图、AI 学习教练和真实报告已经实现。
+      S03 另有可选问答分支：关键词检索 Top 5，证据不足时拒答，否则调用 LLM 生成带来源回答。
+    </bpmn:documentation>
+
+    <bpmn:laneSet id="LaneSet_ClassPulseLite">
+      <bpmn:lane id="Lane_Student" name="学生">
+        <bpmn:flowNodeRef>StartEvent_OpenApp</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_OpenHome</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_DemoChoice</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_OpenDemo</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_OpenCreate</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_UI" name="移动 Web UI">
+        <bpmn:flowNodeRef>Task_SubmitMaterials</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_ClientValidate</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_ClientValid</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_ShowInputError</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_OpenKnowledgeMap</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_SelectConcept</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_AnswerQuestion</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_AnswerEmpty</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_ShowHint</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_ShowExplanation</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_FinishReview</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_ViewReport</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>EndEvent_ReportViewed</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_API" name="Next.js API">
+        <bpmn:flowNodeRef>Task_ProcessCourse</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Parser" name="文件解析">
+        <bpmn:flowNodeRef>Task_ParseDocument</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_ParseValid</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_LLM" name="LLM">
+        <bpmn:flowNodeRef>Task_GenerateConcepts</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_SourceValid</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_GenerateQuestion</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_DiagnoseAnswer</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_Reveal</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_DB" name="SQLite">
+        <bpmn:flowNodeRef>Task_SaveCourse</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_UpdateMasteryAndReport</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+
+    <bpmn:startEvent id="StartEvent_OpenApp" name="打开课脉 Lite">
+      <bpmn:outgoing>Flow_OpenHome</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:userTask id="Task_OpenHome" name="浏览首页">
+      <bpmn:incoming>Flow_OpenHome</bpmn:incoming>
+      <bpmn:outgoing>Flow_HomeChoice</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="Gateway_DemoChoice" name="选择入口">
+      <bpmn:incoming>Flow_HomeChoice</bpmn:incoming>
+      <bpmn:outgoing>Flow_DemoYes</bpmn:outgoing>
+      <bpmn:outgoing>Flow_DemoNo</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="Task_OpenDemo" name="打开合成示例课程">
+      <bpmn:incoming>Flow_DemoYes</bpmn:incoming>
+      <bpmn:outgoing>Flow_DemoToMap</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="Task_OpenCreate" name="进入创建课程">
+      <bpmn:incoming>Flow_DemoNo</bpmn:incoming>
+      <bpmn:outgoing>Flow_CreateToSubmit</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="Task_SubmitMaterials" name="填写课程、上传 PPTX/PDF、粘贴笔记">
+      <bpmn:incoming>Flow_CreateToSubmit</bpmn:incoming>
+      <bpmn:incoming>Flow_InvalidRetry</bpmn:incoming>
+      <bpmn:outgoing>Flow_SubmitToClientValidate</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:businessRuleTask id="Task_ClientValidate" name="客户端表单校验">
+      <bpmn:incoming>Flow_SubmitToClientValidate</bpmn:incoming>
+      <bpmn:outgoing>Flow_ClientCheck</bpmn:outgoing>
+    </bpmn:businessRuleTask>
+    <bpmn:exclusiveGateway id="Gateway_ClientValid" name="输入有效？">
+      <bpmn:incoming>Flow_ClientCheck</bpmn:incoming>
+      <bpmn:outgoing>Flow_ClientInvalid</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ClientPass</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="Task_ShowInputError" name="显示可恢复错误">
+      <bpmn:incoming>Flow_ClientInvalid</bpmn:incoming>
+      <bpmn:incoming>Flow_ParseInvalid</bpmn:incoming>
+      <bpmn:incoming>Flow_SourceInvalid</bpmn:incoming>
+      <bpmn:outgoing>Flow_InvalidRetry</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="Task_ProcessCourse" name="API 校验会话、授权和请求">
+      <bpmn:incoming>Flow_ClientPass</bpmn:incoming>
+      <bpmn:outgoing>Flow_ProcessToParse</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="Task_ParseDocument" name="解析 PPTX/PDF 逐页文字">
+      <bpmn:incoming>Flow_ProcessToParse</bpmn:incoming>
+      <bpmn:outgoing>Flow_ParseResult</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="Gateway_ParseValid" name="页数与文本量有效？">
+      <bpmn:incoming>Flow_ParseResult</bpmn:incoming>
+      <bpmn:outgoing>Flow_ParseInvalid</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ParsePass</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="Task_GenerateConcepts" name="LLM 生成概念与来源">
+      <bpmn:incoming>Flow_ParsePass</bpmn:incoming>
+      <bpmn:outgoing>Flow_ConceptsResult</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="Gateway_SourceValid" name="Schema 与来源有效？">
+      <bpmn:incoming>Flow_ConceptsResult</bpmn:incoming>
+      <bpmn:outgoing>Flow_SourceInvalid</bpmn:outgoing>
+      <bpmn:outgoing>Flow_SourcePass</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="Task_SaveCourse" name="计算重点并写入课程、来源、概念、证据">
+      <bpmn:incoming>Flow_SourcePass</bpmn:incoming>
+      <bpmn:outgoing>Flow_SaveToMap</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="Task_OpenKnowledgeMap" name="查看知识地图 / 列表">
+      <bpmn:incoming>Flow_DemoToMap</bpmn:incoming>
+      <bpmn:incoming>Flow_SaveToMap</bpmn:incoming>
+      <bpmn:outgoing>Flow_MapToConcept</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="Task_SelectConcept" name="选择概念并查看来源">
+      <bpmn:incoming>Flow_MapToConcept</bpmn:incoming>
+      <bpmn:outgoing>Flow_ConceptToQuestion</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="Task_GenerateQuestion" name="LLM 生成苏格拉底首题">
+      <bpmn:incoming>Flow_ConceptToQuestion</bpmn:incoming>
+      <bpmn:outgoing>Flow_QuestionToAnswer</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="Task_AnswerQuestion" name="学生提交回答">
+      <bpmn:incoming>Flow_QuestionToAnswer</bpmn:incoming>
+      <bpmn:incoming>Flow_EmptyRetry</bpmn:incoming>
+      <bpmn:incoming>Flow_HintToAnswer</bpmn:incoming>
+      <bpmn:outgoing>Flow_AnswerCheck</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="Gateway_AnswerEmpty" name="回答为空？">
+      <bpmn:incoming>Flow_AnswerCheck</bpmn:incoming>
+      <bpmn:outgoing>Flow_EmptyRetry</bpmn:outgoing>
+      <bpmn:outgoing>Flow_AnswerPass</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="Task_DiagnoseAnswer" name="LLM 诊断回答">
+      <bpmn:incoming>Flow_AnswerPass</bpmn:incoming>
+      <bpmn:outgoing>Flow_DiagnosisResult</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="Gateway_Reveal" name="进入揭示？">
+      <bpmn:incoming>Flow_DiagnosisResult</bpmn:incoming>
+      <bpmn:outgoing>Flow_NeedHint</bpmn:outgoing>
+      <bpmn:outgoing>Flow_RevealNow</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="Task_ShowHint" name="展示一级提示">
+      <bpmn:incoming>Flow_NeedHint</bpmn:incoming>
+      <bpmn:outgoing>Flow_HintToAnswer</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="Task_ShowExplanation" name="展示证据与完整解释">
+      <bpmn:incoming>Flow_RevealNow</bpmn:incoming>
+      <bpmn:outgoing>Flow_RevealToFinish</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="Task_FinishReview" name="完成本次复习">
+      <bpmn:incoming>Flow_RevealToFinish</bpmn:incoming>
+      <bpmn:outgoing>Flow_FinishToPersist</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="Task_UpdateMasteryAndReport" name="更新掌握分数并写复习报告">
+      <bpmn:incoming>Flow_FinishToPersist</bpmn:incoming>
+      <bpmn:outgoing>Flow_PersistToReport</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="Task_ViewReport" name="查看真实复习报告">
+      <bpmn:incoming>Flow_PersistToReport</bpmn:incoming>
+      <bpmn:outgoing>Flow_ReportToEnd</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="EndEvent_ReportViewed" name="复习流程结束">
+      <bpmn:incoming>Flow_ReportToEnd</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_OpenHome" sourceRef="StartEvent_OpenApp" targetRef="Task_OpenHome" />
+    <bpmn:sequenceFlow id="Flow_HomeChoice" sourceRef="Task_OpenHome" targetRef="Gateway_DemoChoice" />
+    <bpmn:sequenceFlow id="Flow_DemoYes" name="体验示例课" sourceRef="Gateway_DemoChoice" targetRef="Task_OpenDemo">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">示例课</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_DemoNo" name="创建课程" sourceRef="Gateway_DemoChoice" targetRef="Task_OpenCreate">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">创建课程</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_DemoToMap" sourceRef="Task_OpenDemo" targetRef="Task_OpenKnowledgeMap" />
+    <bpmn:sequenceFlow id="Flow_CreateToSubmit" sourceRef="Task_OpenCreate" targetRef="Task_SubmitMaterials" />
+    <bpmn:sequenceFlow id="Flow_SubmitToClientValidate" sourceRef="Task_SubmitMaterials" targetRef="Task_ClientValidate" />
+    <bpmn:sequenceFlow id="Flow_ClientCheck" sourceRef="Task_ClientValidate" targetRef="Gateway_ClientValid" />
+    <bpmn:sequenceFlow id="Flow_ClientInvalid" name="无效" sourceRef="Gateway_ClientValid" targetRef="Task_ShowInputError">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">表单无效</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_ClientPass" name="有效" sourceRef="Gateway_ClientValid" targetRef="Task_ProcessCourse">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">表单有效</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_InvalidRetry" sourceRef="Task_ShowInputError" targetRef="Task_SubmitMaterials" />
+    <bpmn:sequenceFlow id="Flow_ProcessToParse" sourceRef="Task_ProcessCourse" targetRef="Task_ParseDocument" />
+    <bpmn:sequenceFlow id="Flow_ParseResult" sourceRef="Task_ParseDocument" targetRef="Gateway_ParseValid" />
+    <bpmn:sequenceFlow id="Flow_ParseInvalid" name="解析失败 / 文本不足" sourceRef="Gateway_ParseValid" targetRef="Task_ShowInputError">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">解析失败</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_ParsePass" name="解析通过" sourceRef="Gateway_ParseValid" targetRef="Task_GenerateConcepts">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">解析通过</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_ConceptsResult" sourceRef="Task_GenerateConcepts" targetRef="Gateway_SourceValid" />
+    <bpmn:sequenceFlow id="Flow_SourceInvalid" name="Schema / 来源无效" sourceRef="Gateway_SourceValid" targetRef="Task_ShowInputError">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">来源无效</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_SourcePass" name="来源有效" sourceRef="Gateway_SourceValid" targetRef="Task_SaveCourse">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">来源有效</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_SaveToMap" sourceRef="Task_SaveCourse" targetRef="Task_OpenKnowledgeMap" />
+    <bpmn:sequenceFlow id="Flow_MapToConcept" sourceRef="Task_OpenKnowledgeMap" targetRef="Task_SelectConcept" />
+    <bpmn:sequenceFlow id="Flow_ConceptToQuestion" sourceRef="Task_SelectConcept" targetRef="Task_GenerateQuestion" />
+    <bpmn:sequenceFlow id="Flow_QuestionToAnswer" sourceRef="Task_GenerateQuestion" targetRef="Task_AnswerQuestion" />
+    <bpmn:sequenceFlow id="Flow_AnswerCheck" sourceRef="Task_AnswerQuestion" targetRef="Gateway_AnswerEmpty" />
+    <bpmn:sequenceFlow id="Flow_EmptyRetry" name="空回答" sourceRef="Gateway_AnswerEmpty" targetRef="Task_AnswerQuestion">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">回答为空</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_AnswerPass" name="非空回答" sourceRef="Gateway_AnswerEmpty" targetRef="Task_DiagnoseAnswer">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">回答非空</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_DiagnosisResult" sourceRef="Task_DiagnoseAnswer" targetRef="Gateway_Reveal" />
+    <bpmn:sequenceFlow id="Flow_NeedHint" name="仍可重试" sourceRef="Gateway_Reveal" targetRef="Task_ShowHint">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">未到揭示条件</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_HintToAnswer" sourceRef="Task_ShowHint" targetRef="Task_AnswerQuestion" />
+    <bpmn:sequenceFlow id="Flow_RevealNow" name="正确或第二次回答" sourceRef="Gateway_Reveal" targetRef="Task_ShowExplanation">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">进入揭示</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_RevealToFinish" sourceRef="Task_ShowExplanation" targetRef="Task_FinishReview" />
+    <bpmn:sequenceFlow id="Flow_FinishToPersist" sourceRef="Task_FinishReview" targetRef="Task_UpdateMasteryAndReport" />
+    <bpmn:sequenceFlow id="Flow_PersistToReport" sourceRef="Task_UpdateMasteryAndReport" targetRef="Task_ViewReport" />
+    <bpmn:sequenceFlow id="Flow_ReportToEnd" sourceRef="Task_ViewReport" targetRef="EndEvent_ReportViewed" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_ClassPulseLite">
+    <bpmndi:BPMNPlane id="BPMNPlane_ClassPulseLite" bpmnElement="Collaboration_ClassPulseLite">
+      <bpmndi:BPMNShape id="Participant_ClassPulseLite_di" bpmnElement="Participant_ClassPulseLite" isHorizontal="true">
+        <dc:Bounds x="60" y="40" width="3100" height="1080" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Student_di" bpmnElement="Lane_Student" isHorizontal="true">
+        <dc:Bounds x="90" y="70" width="3040" height="160" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_UI_di" bpmnElement="Lane_UI" isHorizontal="true">
+        <dc:Bounds x="90" y="230" width="3040" height="200" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_API_di" bpmnElement="Lane_API" isHorizontal="true">
+        <dc:Bounds x="90" y="430" width="3040" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Parser_di" bpmnElement="Lane_Parser" isHorizontal="true">
+        <dc:Bounds x="90" y="580" width="3040" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_LLM_di" bpmnElement="Lane_LLM" isHorizontal="true">
+        <dc:Bounds x="90" y="730" width="3040" height="160" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_DB_di" bpmnElement="Lane_DB" isHorizontal="true">
+        <dc:Bounds x="90" y="890" width="3040" height="230" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="StartEvent_OpenApp_di" bpmnElement="StartEvent_OpenApp">
+        <dc:Bounds x="120" y="110" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="104" y="153" width="72" height="27" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_OpenHome_di" bpmnElement="Task_OpenHome">
+        <dc:Bounds x="200" y="100" width="120" height="56" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_DemoChoice_di" bpmnElement="Gateway_DemoChoice" isMarkerVisible="true">
+        <dc:Bounds x="350" y="103" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_OpenDemo_di" bpmnElement="Task_OpenDemo">
+        <dc:Bounds x="430" y="70" width="140" height="56" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_OpenCreate_di" bpmnElement="Task_OpenCreate">
+        <dc:Bounds x="430" y="155" width="140" height="56" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_SubmitMaterials_di" bpmnElement="Task_SubmitMaterials">
+        <dc:Bounds x="620" y="290" width="140" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ClientValidate_di" bpmnElement="Task_ClientValidate">
+        <dc:Bounds x="790" y="290" width="130" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_ClientValid_di" bpmnElement="Gateway_ClientValid" isMarkerVisible="true">
+        <dc:Bounds x="940" y="294" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ShowInputError_di" bpmnElement="Task_ShowInputError">
+        <dc:Bounds x="790" y="365" width="130" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_OpenKnowledgeMap_di" bpmnElement="Task_OpenKnowledgeMap">
+        <dc:Bounds x="1670" y="290" width="150" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_SelectConcept_di" bpmnElement="Task_SelectConcept">
+        <dc:Bounds x="1860" y="290" width="150" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_AnswerQuestion_di" bpmnElement="Task_AnswerQuestion">
+        <dc:Bounds x="2200" y="290" width="140" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_AnswerEmpty_di" bpmnElement="Gateway_AnswerEmpty" isMarkerVisible="true">
+        <dc:Bounds x="2365" y="294" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ShowHint_di" bpmnElement="Task_ShowHint">
+        <dc:Bounds x="2365" y="365" width="130" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ShowExplanation_di" bpmnElement="Task_ShowExplanation">
+        <dc:Bounds x="2505" y="290" width="150" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_FinishReview_di" bpmnElement="Task_FinishReview">
+        <dc:Bounds x="2695" y="290" width="130" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ViewReport_di" bpmnElement="Task_ViewReport">
+        <dc:Bounds x="2865" y="290" width="170" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_ReportViewed_di" bpmnElement="EndEvent_ReportViewed">
+        <dc:Bounds x="3080" y="300" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ProcessCourse_di" bpmnElement="Task_ProcessCourse">
+        <dc:Bounds x="1020" y="470" width="160" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ParseDocument_di" bpmnElement="Task_ParseDocument">
+        <dc:Bounds x="1220" y="625" width="150" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_ParseValid_di" bpmnElement="Gateway_ParseValid" isMarkerVisible="true">
+        <dc:Bounds x="1400" y="629" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_GenerateConcepts_di" bpmnElement="Task_GenerateConcepts">
+        <dc:Bounds x="1480" y="765" width="150" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_SourceValid_di" bpmnElement="Gateway_SourceValid" isMarkerVisible="true">
+        <dc:Bounds x="1660" y="769" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_GenerateQuestion_di" bpmnElement="Task_GenerateQuestion">
+        <dc:Bounds x="1900" y="765" width="150" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_DiagnoseAnswer_di" bpmnElement="Task_DiagnoseAnswer">
+        <dc:Bounds x="2200" y="765" width="140" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Reveal_di" bpmnElement="Gateway_Reveal" isMarkerVisible="true">
+        <dc:Bounds x="2365" y="769" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_SaveCourse_di" bpmnElement="Task_SaveCourse">
+        <dc:Bounds x="1745" y="930" width="190" height="58" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_UpdateMasteryAndReport_di" bpmnElement="Task_UpdateMasteryAndReport">
+        <dc:Bounds x="2645" y="930" width="190" height="58" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Flow_OpenHome_di" bpmnElement="Flow_OpenHome">
+        <di:waypoint x="156" y="128" /><di:waypoint x="200" y="128" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_HomeChoice_di" bpmnElement="Flow_HomeChoice">
+        <di:waypoint x="320" y="128" /><di:waypoint x="350" y="128" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_DemoYes_di" bpmnElement="Flow_DemoYes">
+        <di:waypoint x="400" y="128" /><di:waypoint x="430" y="98" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_DemoNo_di" bpmnElement="Flow_DemoNo">
+        <di:waypoint x="400" y="128" /><di:waypoint x="430" y="183" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_DemoToMap_di" bpmnElement="Flow_DemoToMap">
+        <di:waypoint x="570" y="98" /><di:waypoint x="1745" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_CreateToSubmit_di" bpmnElement="Flow_CreateToSubmit">
+        <di:waypoint x="570" y="183" /><di:waypoint x="690" y="290" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SubmitToClientValidate_di" bpmnElement="Flow_SubmitToClientValidate">
+        <di:waypoint x="760" y="319" /><di:waypoint x="790" y="319" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ClientCheck_di" bpmnElement="Flow_ClientCheck">
+        <di:waypoint x="920" y="319" /><di:waypoint x="940" y="319" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ClientInvalid_di" bpmnElement="Flow_ClientInvalid">
+        <di:waypoint x="965" y="344" /><di:waypoint x="855" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ClientPass_di" bpmnElement="Flow_ClientPass">
+        <di:waypoint x="990" y="319" /><di:waypoint x="1020" y="499" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_InvalidRetry_di" bpmnElement="Flow_InvalidRetry">
+        <di:waypoint x="790" y="390" /><di:waypoint x="690" y="348" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ProcessToParse_di" bpmnElement="Flow_ProcessToParse">
+        <di:waypoint x="1100" y="528" /><di:waypoint x="1295" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ParseResult_di" bpmnElement="Flow_ParseResult">
+        <di:waypoint x="1370" y="654" /><di:waypoint x="1400" y="654" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ParseInvalid_di" bpmnElement="Flow_ParseInvalid">
+        <di:waypoint x="1425" y="679" /><di:waypoint x="855" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ParsePass_di" bpmnElement="Flow_ParsePass">
+        <di:waypoint x="1450" y="654" /><di:waypoint x="1555" y="765" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ConceptsResult_di" bpmnElement="Flow_ConceptsResult">
+        <di:waypoint x="1630" y="794" /><di:waypoint x="1660" y="794" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SourceInvalid_di" bpmnElement="Flow_SourceInvalid">
+        <di:waypoint x="1685" y="819" /><di:waypoint x="855" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SourcePass_di" bpmnElement="Flow_SourcePass">
+        <di:waypoint x="1710" y="794" /><di:waypoint x="1840" y="930" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SaveToMap_di" bpmnElement="Flow_SaveToMap">
+        <di:waypoint x="1935" y="959" /><di:waypoint x="1745" y="348" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_MapToConcept_di" bpmnElement="Flow_MapToConcept">
+        <di:waypoint x="1820" y="319" /><di:waypoint x="1860" y="319" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ConceptToQuestion_di" bpmnElement="Flow_ConceptToQuestion">
+        <di:waypoint x="2010" y="319" /><di:waypoint x="1900" y="765" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_QuestionToAnswer_di" bpmnElement="Flow_QuestionToAnswer">
+        <di:waypoint x="2050" y="794" /><di:waypoint x="2200" y="348" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AnswerCheck_di" bpmnElement="Flow_AnswerCheck">
+        <di:waypoint x="2340" y="319" /><di:waypoint x="2365" y="319" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_EmptyRetry_di" bpmnElement="Flow_EmptyRetry">
+        <di:waypoint x="2390" y="344" /><di:waypoint x="2270" y="348" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AnswerPass_di" bpmnElement="Flow_AnswerPass">
+        <di:waypoint x="2415" y="319" /><di:waypoint x="2270" y="765" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_DiagnosisResult_di" bpmnElement="Flow_DiagnosisResult">
+        <di:waypoint x="2340" y="794" /><di:waypoint x="2365" y="794" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_NeedHint_di" bpmnElement="Flow_NeedHint">
+        <di:waypoint x="2390" y="794" /><di:waypoint x="2430" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_HintToAnswer_di" bpmnElement="Flow_HintToAnswer">
+        <di:waypoint x="2430" y="365" /><di:waypoint x="2270" y="348" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RevealNow_di" bpmnElement="Flow_RevealNow">
+        <di:waypoint x="2415" y="794" /><di:waypoint x="2580" y="348" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RevealToFinish_di" bpmnElement="Flow_RevealToFinish">
+        <di:waypoint x="2655" y="319" /><di:waypoint x="2695" y="319" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_FinishToPersist_di" bpmnElement="Flow_FinishToPersist">
+        <di:waypoint x="2760" y="348" /><di:waypoint x="2740" y="930" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PersistToReport_di" bpmnElement="Flow_PersistToReport">
+        <di:waypoint x="2835" y="959" /><di:waypoint x="2950" y="348" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ReportToEnd_di" bpmnElement="Flow_ReportToEnd">
+        <di:waypoint x="3035" y="319" /><di:waypoint x="3080" y="318" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
