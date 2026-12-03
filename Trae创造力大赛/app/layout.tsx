@@ -1,8 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
-import "./design-system.css";
-import "./screens.css";
 
 export const metadata: Metadata = {
   title: "课脉 Lite",

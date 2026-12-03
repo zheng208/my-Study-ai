@@ -1,0 +1,16 @@
+ ⨯ ./node_modules/better-sqlite3/lib/binding.js:2:1
+Module not found: Can't resolve 'fs'
+  1 | 'use strict';
+> 2 | const fs = require('fs');
+    | ^
+  3 | const path = require('path');
+  4 |
+  5 | const PREBUILD_PLATFORMS = ['linux', 'darwin', 'win32'];
+
+https://nextjs.org/docs/messages/module-not-found
+
+Import trace for requested module:
+./node_modules/better-sqlite3/lib/index.js
+./lib/db/index.ts
+./lib/security/session.ts
+./instrumentation.ts

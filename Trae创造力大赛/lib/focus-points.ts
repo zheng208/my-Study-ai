@@ -1,6 +1,4 @@
-import type { KnowledgeFocusPoint } from "@/lib/knowledge-types";
-
-export type FocusSource = {
+export type FocusPointInputSource = {
   id: string;
   type: "slide" | "note";
   pageNumber: number | null;
@@ -9,152 +7,219 @@ export type FocusSource = {
   text: string;
 };
 
-export type FocusConcept = {
-  id: string;
+export type FocusPointInputConcept = {
+  conceptId: string;
   name: string;
   sourceIds: string[];
 };
 
-function countOccurrences(text: string, term: string): number {
-  const normalizedText = text.toLowerCase();
-  const normalizedTerm = term.toLowerCase();
+export type FocusPointReason = string;
 
-  if (!normalizedTerm) {
-    return 0;
-  }
+export type FocusPointCandidate = {
+  conceptId: string;
+  score: number;
+  reasons: FocusPointReason[];
+};
 
+const MAX_REASONS = 3;
+const MAX_FOCUS_POINTS = 3;
+const EXAMPLE_KEYWORDS = ["例题", "例", "示例", "练习", "习题", "应用", "案例"];
+
+function normalize(text: string): string {
+  return text.replace(/\s+/g, "").toLowerCase();
+}
+
+function countCharOccurrences(text: string, term: string): number {
+  if (!term || term.length === 0) return 0;
   let count = 0;
-  let index = 0;
-
-  while (true) {
-    const found = normalizedText.indexOf(normalizedTerm, index);
-
-    if (found === -1) {
-      break;
-    }
-
+  let idx = 0;
+  while ((idx = text.indexOf(term, idx)) !== -1) {
     count += 1;
-    index = found + normalizedTerm.length;
+    idx += term.length;
   }
-
   return count;
 }
 
-function levelForScore(score: number): KnowledgeFocusPoint["level"] {
-  if (score >= 70) {
-    return "high";
+function slideTitleSignal(
+  concept: FocusPointInputConcept,
+  sources: Map<string, FocusPointInputSource>,
+): { score: number; reason?: FocusPointReason } {
+  let slideWithTitle = 0;
+  let totalSlide = 0;
+  const normName = normalize(concept.name);
+
+  for (const sourceId of concept.sourceIds) {
+    const source = sources.get(sourceId);
+    if (!source || source.type !== "slide") continue;
+    totalSlide += 1;
+    if (source.title) {
+      slideWithTitle += 1;
+      if (normalize(source.title).includes(normName) && normName.length >= 2) {
+        return {
+          score: 100,
+          reason: `PPT 第 ${source.pageNumber} 页作为独立标题出现`,
+        };
+      }
+    }
   }
 
-  if (score >= 45) {
-    return "medium";
+  if (slideWithTitle > 0) {
+    return {
+      score: Math.round((slideWithTitle / Math.max(totalSlide, 1)) * 80),
+      reason: `关联 ${slideWithTitle} 个带标题的 PPT 页`,
+    };
   }
 
-  return "low";
+  return { score: 0 };
 }
 
-export function buildFocusPoints(
-  concepts: FocusConcept[],
-  sources: FocusSource[],
-): KnowledgeFocusPoint[] {
-  const sourceById = new Map(sources.map((source) => [source.id, source]));
+function crossSourceSignal(
+  concept: FocusPointInputConcept,
+): { score: number; reason?: FocusPointReason } {
+  const uniqueSources = new Set(concept.sourceIds).size;
 
-  return concepts
-    .map((concept) => {
-      const linked = concept.sourceIds
-        .map((sourceId) => sourceById.get(sourceId))
-        .filter((source): source is FocusSource => Boolean(source));
-      const pages = new Set(
-        linked
-          .filter(
-            (source) => source.type === "slide" && source.pageNumber !== null,
-          )
-          .map((source) => source.pageNumber as number),
-      );
-      const paragraphs = new Set(
-        linked
-          .filter(
-            (source) =>
-              source.type === "note" && source.paragraphIndex !== null,
-          )
-          .map((source) => source.paragraphIndex as number),
-      );
-      const titleSource = linked.find(
-        (source) =>
-          source.type === "slide" &&
-          (source.title?.includes(concept.name) ||
-            source.text.trim().startsWith(concept.name)),
-      );
-      const repeatCount = linked.reduce(
-        (total, source) =>
-          total + countOccurrences(source.text, concept.name),
-        0,
-      );
-      const exampleCount = linked.filter((source) =>
-        /(例题|例子|题目|示例)/.test(source.text),
-      ).length;
+  if (uniqueSources >= 3) {
+    return { score: 100, reason: "跨多页/段落出现" };
+  }
+  if (uniqueSources === 2) {
+    return { score: 65, reason: "关联多个来源" };
+  }
+  return { score: 20 };
+}
 
-      let score = 0;
-      const reasons: string[] = [];
+function noteRepetitionSignal(
+  concept: FocusPointInputConcept,
+  sources: Map<string, FocusPointInputSource>,
+): { score: number; reason?: FocusPointReason } {
+  const normName = normalize(concept.name);
+  if (normName.length < 2) return { score: 0 };
 
-      if (titleSource) {
-        score += 35;
-        reasons.push(
-          `PPT 第 ${titleSource.pageNumber ?? "?"} 页作为标题出现`,
-        );
+  let totalHits = 0;
+  let noteParagraphs = 0;
+
+  for (const source of sources.values()) {
+    if (source.type !== "note") continue;
+    noteParagraphs += 1;
+    totalHits += countCharOccurrences(normalize(source.text), normName);
+  }
+
+  if (totalHits >= 3 && noteParagraphs > 0) {
+    return {
+      score: 100,
+      reason: `笔记中重复出现 ${totalHits} 次`,
+    };
+  }
+  if (totalHits >= 2) {
+    return {
+      score: 70,
+      reason: `笔记中出现 ${totalHits} 次`,
+    };
+  }
+  if (totalHits === 1) {
+    return { score: 40 };
+  }
+  return { score: 0 };
+}
+
+function exampleCoverageSignal(
+  concept: FocusPointInputConcept,
+  sources: Map<string, FocusPointInputSource>,
+): { score: number; reason?: FocusPointReason } {
+  let examplePages = 0;
+
+  for (const sourceId of concept.sourceIds) {
+    const source = sources.get(sourceId);
+    if (!source || source.type !== "slide") continue;
+    const normText = normalize(source.text);
+    for (const kw of EXAMPLE_KEYWORDS) {
+      if (normText.includes(kw)) {
+        examplePages += 1;
+        break;
       }
+    }
+  }
 
-      if (pages.size + paragraphs.size >= 2) {
-        score += 25;
+  if (examplePages >= 2) {
+    return {
+      score: 100,
+      reason: `关联 ${examplePages} 个例题/应用页`,
+    };
+  }
+  if (examplePages === 1) {
+    return {
+      score: 60,
+      reason: "关联例题或应用",
+    };
+  }
+  return { score: 0 };
+}
 
-        if (pages.size > 0 && paragraphs.size > 0) {
-          reasons.push(
-            `同时出现在 ${pages.size} 页课件和 ${paragraphs.size} 段笔记`,
-          );
-        } else if (pages.size > 1) {
-          reasons.push(`出现在 ${pages.size} 个不同页码`);
-        } else {
-          reasons.push(`出现在 ${paragraphs.size} 个不同笔记段落`);
-        }
-      } else if (linked.length > 0) {
-        score += 12;
+function headingLevelSignal(
+  concept: FocusPointInputConcept,
+  sources: Map<string, FocusPointInputSource>,
+): { score: number; reason?: FocusPointReason } {
+  let headingSources = 0;
+
+  for (const sourceId of concept.sourceIds) {
+    const source = sources.get(sourceId);
+    if (!source) continue;
+
+    if (source.title) {
+      const normTitle = normalize(source.title);
+      const normName = normalize(concept.name);
+
+      if (
+        normTitle.length <= 20 &&
+        (normTitle.includes(normName) ||
+          normName.includes(normTitle.replace(/^[一二三四五六七八九十]+[、.。]\s*/, "")))
+      ) {
+        headingSources += 1;
       }
+    }
+  }
 
-      if (repeatCount >= 2) {
-        score += 20;
-        reasons.push(`课程材料中重复出现 ${repeatCount} 次`);
-      } else if (repeatCount > 0) {
-        score += 10;
+  if (headingSources >= 1) {
+    return { score: 100, reason: "位于课件标题层级" };
+  }
+  return { score: 30 };
+}
+
+export function computeFocusPoints(
+  concepts: FocusPointInputConcept[],
+  sourcesList: FocusPointInputSource[],
+): FocusPointCandidate[] {
+  const sources = new Map(sourcesList.map((s) => [s.id, s]));
+  const scored: FocusPointCandidate[] = [];
+
+  for (const concept of concepts) {
+    const reasons: FocusPointReason[] = [];
+    const s1 = slideTitleSignal(concept, sources);
+    const s2 = crossSourceSignal(concept);
+    const s3 = noteRepetitionSignal(concept, sources);
+    const s4 = exampleCoverageSignal(concept, sources);
+    const s5 = headingLevelSignal(concept, sources);
+
+    const totalScore = Math.round(
+      s1.score * 0.25 +
+        s2.score * 0.25 +
+        s3.score * 0.20 +
+        s4.score * 0.20 +
+        s5.score * 0.10,
+    );
+
+    for (const signal of [s1, s2, s3, s4, s5]) {
+      if (signal.reason && reasons.length < MAX_REASONS) {
+        reasons.push(signal.reason);
       }
+    }
 
-      if (exampleCount >= 2) {
-        score += 20;
-        reasons.push(`关联 ${exampleCount} 个例题或示例`);
-      } else if (exampleCount > 0) {
-        score += 10;
-        reasons.push(`关联 ${exampleCount} 个例题或示例`);
-      }
+    scored.push({
+      conceptId: concept.conceptId,
+      score: totalScore,
+      reasons: reasons.length > 0 ? reasons : ["基础概念"],
+    });
+  }
 
-      if (titleSource) {
-        score += 10;
-      }
-
-      if (reasons.length < 2) {
-        reasons.push("概念在课程材料中被明确讲到");
-      }
-
-      if (reasons.length < 2) {
-        reasons.push("与当前课程的核心问题直接相关");
-      }
-
-      const normalizedScore = Math.min(100, Math.max(0, score));
-
-      return {
-        conceptId: concept.id,
-        score: normalizedScore,
-        level: levelForScore(normalizedScore),
-        reasons: Array.from(new Set(reasons)).slice(0, 3),
-      };
-    })
-    .sort((left, right) => right.score - left.score)
-    .slice(0, 3);
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, MAX_FOCUS_POINTS);
 }

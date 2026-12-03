@@ -1,122 +1,138 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Icon } from "./icons";
 
-export type EvidenceItem = {
-  sourceId: string;
+export type EvidenceSource = {
   type: "slide" | "note";
-  location: string;
-  quote: string;
-  note?: string;
+  pageNumber: number | null;
+  paragraphIndex: number | null;
+  title: string | null;
+  text: string;
 };
 
-export function SourceTag({
-  item,
-  expanded,
-  onClick,
-}: {
-  item: EvidenceItem;
-  expanded: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      aria-expanded={expanded}
-      aria-haspopup="dialog"
-      className="source-tag"
-      data-source={item.type === "slide" ? "ppt" : "note"}
-      onClick={onClick}
-      type="button"
-    >
-      <Icon name={item.type === "slide" ? "ppt" : "note"} size={14} />
-      <span className="src-label">{item.location}</span>
-    </button>
-  );
-}
-
-export function EvidenceDrawer({
-  open,
-  items,
-  onClose,
-}: {
+type Props = {
   open: boolean;
-  items: EvidenceItem[];
   onClose: () => void;
-}) {
-  const closeRef = useRef<HTMLButtonElement>(null);
+  sources: EvidenceSource[];
+  label: string;
+};
+
+export function EvidenceDrawer({ open, onClose, sources, label }: Props) {
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+    if (!open) return;
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
         onClose();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const drawer = drawerRef.current;
+      if (!drawer) return;
+      const focusable = drawer.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (active === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
-
-    document.addEventListener("keydown", handleKey);
-    closeRef.current?.focus();
-
-    return () => document.removeEventListener("keydown", handleKey);
+    window.addEventListener("keydown", handleKey);
+    const t = setTimeout(() => closeBtnRef.current?.focus(), 0);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+      clearTimeout(t);
+    };
   }, [open, onClose]);
 
-  if (items.length === 0) {
-    return null;
-  }
+  useEffect(() => {
+    if (open) return;
+    const prev = previouslyFocusedRef.current;
+    if (prev && typeof prev.focus === "function") {
+      prev.focus();
+    }
+  }, [open]);
+
+  if (!open) return null;
 
   return (
-    <div
-      aria-hidden={!open}
-      className={`drawer-layer${open ? " is-open" : ""}`}
-    >
-      <button
-        aria-label="关闭证据"
-        className="drawer-backdrop"
+    <div className="fixed inset-0 z-40">
+      <div
+        className="absolute inset-0 bg-black/30"
         onClick={onClose}
-        tabIndex={open ? 0 : -1}
-        type="button"
+        aria-hidden="true"
       />
-      <section
-        aria-label="来源证据"
-        aria-modal="true"
-        className="drawer"
+      <div
+        ref={drawerRef}
         role="dialog"
+        aria-modal="true"
+        aria-label="来源证据"
+        tabIndex={-1}
+        className="absolute bottom-0 left-0 right-0 mx-auto flex max-w-[430px] flex-col rounded-t-lg border-t border-line bg-surface"
+        style={{
+          maxHeight: "88vh",
+          minHeight: "55vh",
+          paddingBottom: "env(safe-area-inset-bottom)",
+        }}
       >
-        <div className="drawer__grab" />
-        <div className="drawer__head">
-          <div className="drawer__heading">
-            <h2 className="drawer__title">来源证据</h2>
-            <span className="drawer__sub">{items.length} 条</span>
+        <div className="flex items-center justify-between border-b border-line px-4 py-3">
+          <div>
+            <p className="font-mono text-xs text-ink-secondary">{label}</p>
+            <h2 className="text-base font-semibold">来源证据</h2>
           </div>
           <button
-            aria-label="关闭"
-            className="drawer__close"
-            onClick={onClose}
-            ref={closeRef}
+            ref={closeBtnRef}
             type="button"
+            onClick={onClose}
+            className="h-8 w-8 rounded border border-line flex items-center justify-center text-ink-secondary hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+            aria-label="关闭"
           >
-            <Icon name="close" />
+            ✕
           </button>
         </div>
-        <div className="drawer__body">
-          {items.map((item) => (
-            <article className="evidence" key={item.sourceId}>
-              <div className="evidence__top">
-                <span className="evidence__type">
-                  <Icon name={item.type === "slide" ? "ppt" : "note"} size={14} />
-                  {item.type === "slide" ? "课件原文" : "笔记原文"}
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+          {sources.map((source, i) => (
+            <div
+              key={`${source.type}-${source.pageNumber ?? source.paragraphIndex}-${i}`}
+              className="rounded border border-line p-3 bg-surface-raised"
+            >
+              <div className="flex items-center gap-2 mb-2">
+                <span className="rounded-sm border border-line bg-surface-subtle px-2 py-0.5 font-mono text-xs text-ink-secondary">
+                  {source.type === "slide"
+                    ? `PPT ${source.pageNumber}`
+                    : `笔记 ${(source.paragraphIndex ?? 0) + 1}`}
                 </span>
-                <span className="evidence__loc">{item.location}</span>
+                {source.title && (
+                  <span className="text-xs text-ink-secondary truncate">
+                    {source.title}
+                  </span>
+                )}
               </div>
-              <blockquote className="evidence__quote">{item.quote}</blockquote>
-              {item.note ? <p className="evidence__note">{item.note}</p> : null}
-            </article>
+              <p className="text-sm leading-[22px] text-ink whitespace-pre-wrap">
+                {source.text}
+              </p>
+            </div>
           ))}
         </div>
-      </section>
+      </div>
     </div>
   );
 }

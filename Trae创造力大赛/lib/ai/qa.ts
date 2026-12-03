@@ -1,170 +1,140 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import {
-  LlmNotConfiguredError,
-  LlmOutputError,
-  LlmRequestError,
-  SourceInvalidError,
-} from "./concepts";
 
-const qaSchema = z.object({
-  answer: z.string().trim().min(1).max(1200),
-  coverage: z.enum(["full", "partial", "none"]),
-  claims: z
-    .array(
-      z.object({
-        text: z.string().trim().min(1).max(500),
-        sourceIds: z.array(z.string().trim().min(1)).min(1).max(4),
-      }),
-    )
-    .max(6),
-});
+export class QaGenerationError extends Error {
+  kind: "timeout" | "format" | "config" | "network";
+  constructor(kind: QaGenerationError["kind"] = "network", message = "qa generation failed") {
+    super(message);
+    this.name = "QaGenerationError";
+    this.kind = kind;
+  }
+}
 
-export type QaGeneration = z.infer<typeof qaSchema>;
-
-export type QaSourceContext = {
+export type QaSourceInput = {
   id: string;
   label: string;
+  title: string | null;
   text: string;
 };
 
+export type QaAnswer = {
+  answer: string;
+  citationIds: string[];
+};
+
+const qaResponseSchema = z.object({
+  answer: z.string().trim().min(1).max(1500),
+  citations: z.array(z.string().trim().min(1)).max(5),
+});
+
+const SYSTEM_PROMPT = `你是课程复习助手。请只根据用户提供的课程材料回答问题。
+
+要求：
+1. 仅使用给定的来源（来源 ID 标注为 [来源 ID: xxx]）中的内容回答。
+2. 回答中涉及的事实必须附带来源 ID，格式为 [sourceId:xxx]。
+3. 如果材料无法回答问题，返回：资料不足
+4. 不要生成材料中没有的页码、URL 或引用标题。
+5. 只返回 JSON，不要 Markdown 代码块。
+
+JSON 结构：
+{"answer":"回答正文... [sourceId:S1] [sourceId:S3]","citations":["S1","S3"]}`;
+
 function createClient(): OpenAI {
   const apiKey = process.env.LLM_API_KEY?.trim();
-
-  if (!apiKey) {
-    throw new LlmNotConfiguredError();
-  }
-
   return new OpenAI({
     apiKey,
     baseURL: process.env.LLM_BASE_URL?.trim() || undefined,
-    timeout: 45_000,
+    timeout: 30_000,
     maxRetries: 0,
   });
 }
 
-function parseJson(content: string): unknown {
+function parseAndValidate(
+  content: string,
+  validSourceIds: Set<string>,
+): QaAnswer | null {
   const cleaned = content
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "");
 
+  let json: unknown;
   try {
-    return JSON.parse(cleaned);
+    json = JSON.parse(cleaned);
   } catch {
-    throw new LlmOutputError();
-  }
-}
-
-function buildMaterialBlock(sources: QaSourceContext[]): string {
-  return sources
-    .map(
-      (source) =>
-        `[来源 ID: ${source.id}] ${source.label}\n${source.text
-          .replace(/\s+/g, " ")
-          .slice(0, 1200)}`,
-    )
-    .join("\n\n");
-}
-
-export function validateQaSources(
-  generation: QaGeneration,
-  sources: QaSourceContext[],
-): QaGeneration {
-  const validIds = new Set(sources.map((source) => source.id));
-  const claims = generation.claims
-    .map((claim) => ({
-      ...claim,
-      sourceIds: Array.from(
-        new Set(
-          claim.sourceIds
-            .map((sourceId) => sourceId.trim())
-            .filter((sourceId) => validIds.has(sourceId)),
-        ),
-      ),
-    }))
-    .filter((claim) => claim.sourceIds.length > 0);
-
-  if (generation.coverage === "none") {
-    return { ...generation, claims: [] };
+    return null;
   }
 
-  if (claims.length === 0) {
-    throw new SourceInvalidError();
+  const parsed = qaResponseSchema.safeParse(json);
+  if (!parsed.success) return null;
+
+  if (parsed.data.answer.includes("资料不足")) {
+    return null;
   }
 
-  return { ...generation, claims };
+  const citationIds = Array.from(
+    new Set(parsed.data.citations.filter((id) => validSourceIds.has(id))),
+  );
+
+  return {
+    answer: parsed.data.answer,
+    citationIds,
+  };
 }
 
-const SYSTEM_PROMPT = `你是课程助教。请只根据用户提供的课程材料回答问题。
+export async function generateQaAnswer(
+  question: string,
+  retrievedSources: QaSourceInput[],
+): Promise<QaAnswer | null> {
+  if (retrievedSources.length === 0) return null;
 
-要求：
-1. 每个事实性结论都必须能追溯到材料中的来源 ID。
-2. sourceIds 只能使用材料中标注的“来源 ID”，不能编造。
-3. 如果材料不足以回答，coverage 设为 none，claims 返回空数组，不要生成事实性正文。
-4. 不要生成材料中没有的页码、URL 或引用标题。
-5. 只返回 JSON，不要 Markdown 代码块。
-
-JSON 结构：
-{"answer":"回答正文","coverage":"full","claims":[{"text":"事实性结论","sourceIds":["来源 ID"]}]}`;
-
-export async function generateQaAnswer(input: {
-  question: string;
-  sources: QaSourceContext[];
-}): Promise<QaGeneration> {
   const model = process.env.LLM_MODEL?.trim();
+  if (!model) throw new QaGenerationError("config", "llm not configured");
 
-  if (!model) {
-    throw new LlmNotConfiguredError();
-  }
+  const validSourceIds = new Set(retrievedSources.map((s) => s.id));
+
+  const sourceBlocks = retrievedSources
+    .map((s) => {
+      const titleLine = s.title ? `标题：${s.title}\n` : "";
+      return `[来源 ID: ${s.id}] ${s.label}\n${titleLine}${s.text
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 600)}`;
+    })
+    .join("\n\n");
+
+  const userPrompt = `用户问题：${question}\n\n相关材料：\n\n${sourceBlocks}`;
 
   const client = createClient();
   let lastError: unknown;
+  let hadTimeout = false;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const completion = await client.chat.completions.create({
         model,
-        temperature: 0.1,
+        temperature: 0.3,
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
-          {
-            role: "user",
-            content: `问题：${input.question}
-
-课程材料：
-${buildMaterialBlock(input.sources)}`,
-          },
+          { role: "user", content: userPrompt },
         ],
       });
+
       const content = completion.choices[0]?.message?.content;
+      if (!content) continue;
 
-      if (!content) {
-        throw new LlmOutputError();
-      }
-
-      const parsed = qaSchema.safeParse(parseJson(content));
-
-      if (!parsed.success) {
-        throw new LlmOutputError();
-      }
-
-      return validateQaSources(parsed.data, input.sources);
-    } catch (error) {
+      const result = parseAndValidate(content, validSourceIds);
+      if (result && result.citationIds.length > 0) return result;
+    } catch (error: unknown) {
       lastError = error;
-
-      if (error instanceof LlmNotConfiguredError) {
-        throw error;
+      const err = error as { name?: string; code?: string };
+      if (err?.name === "TimeoutError" || err?.code === "ETIMEDOUT") {
+        hadTimeout = true;
       }
     }
   }
 
-  if (
-    lastError instanceof LlmOutputError ||
-    lastError instanceof SourceInvalidError
-  ) {
-    throw lastError;
-  }
-
-  throw new LlmRequestError();
+  if (hadTimeout) throw new QaGenerationError("timeout");
+  if (lastError) throw new QaGenerationError("network");
+  return null;
 }

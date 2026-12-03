@@ -18,6 +18,7 @@ export const courses = sqliteTable(
     status: text("status", { enum: ["processing", "ready", "failed", "deleted"] })
       .notNull()
       .default("processing"),
+    isDemo: integer("is_demo", { mode: "boolean" }).notNull().default(false),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (table) => [index("courses_session_idx").on(table.sessionId)],

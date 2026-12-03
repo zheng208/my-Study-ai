@@ -1,10 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import Link from "next/link";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { StatusBar, TopBar } from "@/components/chrome";
-import { Icon } from "@/components/icons";
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 const MIN_NOTES_LENGTH = 50;
@@ -23,21 +20,12 @@ function parseEvent(line: string): ProcessEvent | null {
   }
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024 * 1024) {
-    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  }
-
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 export function CreateCourseForm() {
   const router = useRouter();
   const [courseName, setCourseName] = useState("");
   const [school, setSchool] = useState("");
   const [notes, setNotes] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [fileConfirmed, setFileConfirmed] = useState(false);
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
@@ -46,6 +34,17 @@ export function CreateCourseForm() {
   useEffect(() => {
     void fetch("/api/session", { method: "POST" }).catch(() => undefined);
   }, []);
+
+  const isFormValid = useMemo(() => {
+    if (courseName.trim().length < 1 || courseName.trim().length > 50) return false;
+    if (school.trim().length > 80) return false;
+    if (!file) return false;
+    if (!/\.(pdf|pptx)$/i.test(file.name)) return false;
+    if (file.size === 0 || file.size > MAX_FILE_SIZE) return false;
+    if (notes.trim().length < MIN_NOTES_LENGTH || notes.length > MAX_NOTES_LENGTH) return false;
+    if (!rightsConfirmed) return false;
+    return true;
+  }, [courseName, school, file, notes, rightsConfirmed]);
 
   function validate(): string | null {
     if (courseName.trim().length < 1 || courseName.trim().length > 50) {
@@ -70,10 +69,6 @@ export function CreateCourseForm() {
 
     if (file.size > MAX_FILE_SIZE) {
       return "文件超过 50 MB";
-    }
-
-    if (!fileConfirmed) {
-      return "请确认课件为文字型且不超过 30 页";
     }
 
     if (notes.trim().length < MIN_NOTES_LENGTH) {
@@ -155,11 +150,7 @@ export function CreateCourseForm() {
           }
 
           if (processEvent.type === "progress") {
-            setProgress(
-              processEvent.stage === "parse"
-                ? `正在解析课件… ${processEvent.percent}%`
-                : `正在生成概念… ${processEvent.percent}%`,
-            );
+            setProgress(`正在创建课程… ${processEvent.percent}%`);
           }
 
           if (processEvent.type === "error") {
@@ -187,225 +178,102 @@ export function CreateCourseForm() {
     }
   }
 
-  const notesRemaining = Math.max(0, MIN_NOTES_LENGTH - notes.trim().length);
-  const actionHint = progress
-    ? progress
-    : notesRemaining > 0
-      ? `笔记还需 ${notesRemaining} 个字符`
-      : !rightsConfirmed
-        ? "请确认材料使用权"
-        : "文件与笔记只用于本次课程";
-
   return (
-    <form className="screen" noValidate onSubmit={handleSubmit}>
-      <StatusBar />
-      <TopBar
-        backHref="/"
-        right={
-          <Link aria-label="关闭" className="icon-btn" href="/">
-            <Icon name="close" />
-          </Link>
-        }
-        title="创建课程"
-      />
-
-      <main className="page s02-page">
-        <ol aria-label="创建进度" className="stepper__list">
-          <li className={`step${courseName.trim() ? " is-done" : ""}`}>
-            <span className="step__num">01</span>
-            <span className="step__label">课程信息</span>
-          </li>
-          <li className="step is-current">
-            <span className="step__num">02</span>
-            <span className="step__label">上传课件</span>
-          </li>
-          <li className="step">
-            <span className="step__num">03</span>
-            <span className="step__label">生成地图</span>
-          </li>
-        </ol>
-
-        <section aria-label="课程信息" className="course-summary">
-          <p className="section-kicker">课程信息</p>
-          <div className="field">
-            <label className="field__label" htmlFor="course-name">
-              课程名称
-            </label>
-            <input
-              className="field__input"
-              id="course-name"
-              maxLength={50}
-              onChange={(event) => setCourseName(event.target.value)}
-              placeholder="例如：数据结构与算法"
-              required
-              value={courseName}
-            />
-          </div>
-          <div className="field">
-            <label className="field__label" htmlFor="course-school">
-              学校（选填）
-            </label>
-            <input
-              className="field__input"
-              id="course-school"
-              maxLength={80}
-              onChange={(event) => setSchool(event.target.value)}
-              placeholder="例如：示例大学"
-              value={school}
-            />
-          </div>
-        </section>
-
-        <section aria-label="上传课件" className="form-block">
-          <div className="form-block__head">
-            <h2 className="form-block__title">上传课件</h2>
-            <span className="required-tag required-tag--accent">必填</span>
-          </div>
-          <p className="form-block__meta">
-            一份文字型 PPTX/PDF，最多 30 页、50 MB。
-          </p>
-
-          <div className={`file-card${file ? "" : " is-empty"}`}>
-            <span className="file-badge">
-              {file?.name.toLowerCase().endsWith(".pdf") ? "PDF" : "PPT"}
-            </span>
-            <div className="file-card__body">
-              <p className="file-card__name">
-                {file ? file.name : "尚未选择文件"}
-              </p>
-              <p className="file-card__meta">
-                {file
-                  ? `${formatBytes(file.size)} · 文字型课件`
-                  : "支持 PPTX / PDF"}
-              </p>
-            </div>
-            <span
-              className={`status-tag ${file ? "status-tag--success" : "status-tag--accent"}`}
-            >
-              {file ? "已选择" : "待上传"}
-            </span>
-          </div>
-
-          <input
-            accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-            className="file-input-native"
-            id="course-file"
-            onChange={(event) => {
-              setFile(event.target.files?.[0] ?? null);
-              setFileConfirmed(false);
-            }}
-            required
-            type="file"
-          />
-          <label className="btn btn--secondary btn--compact btn--block" htmlFor="course-file">
-            {file ? "重新选择文件" : "选择文件"}
-          </label>
-
-          {file ? (
-            <>
-              <p className="form-hint">
-                <Icon name="info" size={14} />
-                当前文件不会长期保存，解析完成后立即删除。
-              </p>
-              <label className="check-row" htmlFor="file-confirmed">
-                <input
-                  checked={fileConfirmed}
-                  id="file-confirmed"
-                  onChange={(event) => setFileConfirmed(event.target.checked)}
-                  type="checkbox"
-                />
-                <span className="check-row__box">
-                  <Icon name="check" size={12} />
-                </span>
-                <span className="check-row__text">
-                  我确认课件为文字型，且不超过
-                  <span className="data"> 30 </span>
-                  页。
-                </span>
-              </label>
-            </>
-          ) : (
-            <p className="form-hint form-hint--warning">
-              <Icon name="info" size={14} />
-              请上传文字型课件。扫描版 PDF 请先转换为文字版。
-            </p>
-          )}
-        </section>
-
-        <section aria-label="粘贴笔记" className="form-block">
-          <div className="form-block__head">
-            <h2 className="form-block__title">粘贴笔记</h2>
-            <span className="required-tag required-tag--accent">必填</span>
-          </div>
-          <p className="form-block__meta">
-            本次课程的课堂笔记、例题或疑问，至少 50 个字符。
-          </p>
-          <label className="sr-only" htmlFor="course-notes">
-            课程笔记
-          </label>
-          <textarea
-            className="textarea"
-            id="course-notes"
-            maxLength={MAX_NOTES_LENGTH}
-            onChange={(event) => setNotes(event.target.value)}
-            placeholder="粘贴你的课程笔记…"
-            required
-            value={notes}
-          />
-          <div className="field-foot">
-            <span className="char-count">
-              <span className="data" data-note-current>
-                {notes.length}
-              </span>{" "}
-              / <span className="data">50,000</span>
-            </span>
-          </div>
-        </section>
-
-        <section aria-label="材料授权" className="auth-block">
-          <label className="check-row" htmlFor="rights-confirmed">
-            <input
-              checked={rightsConfirmed}
-              id="rights-confirmed"
-              onChange={(event) => setRightsConfirmed(event.target.checked)}
-              type="checkbox"
-            />
-            <span className="check-row__box">
-              <Icon name="check" size={12} />
-            </span>
-            <span className="check-row__text">
-              <span className="required-tag">必填</span>
-              我确认拥有该课程材料的使用权，且材料不含敏感个人信息。
-            </span>
-          </label>
-          <p className="privacy-note">
-            <Icon name="lock" size={14} />
-            课件与笔记仅在本次匿名课程中使用，默认保留 7 天，可随时清空。
-          </p>
-        </section>
-
-        {error ? (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </main>
-
-      <div className="actionbar">
-        <p aria-live="polite" className="actionbar__hint">
-          {actionHint}
-        </p>
-        <button
-          className="btn btn--primary btn--block"
-          disabled={submitting}
-          type="submit"
-        >
-          {submitting ? "正在创建…" : "开始生成知识地图"}
-          {submitting ? null : (
-            <Icon className="btn__arrow" name="arrow" size={18} />
-          )}
-        </button>
+    <form className="flex flex-col gap-5" onSubmit={handleSubmit} noValidate>
+      <div className="flex flex-col gap-2">
+        <label className="text-sm font-medium" htmlFor="course-name">
+          课程名称
+        </label>
+        <input
+          className="h-12 w-full rounded border border-line bg-surface px-3 text-base outline-none focus:border-accent"
+          id="course-name"
+          maxLength={50}
+          onChange={(event) => setCourseName(event.target.value)}
+          required
+          value={courseName}
+        />
       </div>
+
+      <div className="flex flex-col gap-2">
+        <label className="text-sm font-medium" htmlFor="course-school">
+          学校（选填）
+        </label>
+        <input
+          className="h-12 w-full rounded border border-line bg-surface px-3 text-base outline-none focus:border-accent"
+          id="course-school"
+          maxLength={80}
+          onChange={(event) => setSchool(event.target.value)}
+          value={school}
+        />
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <label className="text-sm font-medium" htmlFor="course-file">
+          课件
+        </label>
+        <input
+          accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          className="min-h-12 w-full rounded border border-line bg-surface px-3 py-2 text-base file:mr-3 file:rounded file:border-0 file:bg-surface-subtle file:px-3 file:py-2 file:text-sm"
+          id="course-file"
+          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          required
+          type="file"
+        />
+        <p className="text-xs text-ink-tertiary">
+          仅支持文字型 PPTX/PDF，最多 30 页、50 MB。
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <label className="text-sm font-medium" htmlFor="course-notes">
+          课程笔记
+        </label>
+        <textarea
+          className="min-h-40 w-full rounded border border-line bg-surface p-3 text-base outline-none focus:border-accent"
+          id="course-notes"
+          maxLength={50_000}
+          onChange={(event) => setNotes(event.target.value)}
+          placeholder="粘贴你的课程笔记，至少 50 个字符。"
+          required
+          value={notes}
+        />
+        <p className="font-mono text-xs text-ink-tertiary">
+          {notes.length} / 50,000
+        </p>
+      </div>
+
+      <label className="flex min-h-11 items-start gap-3 text-sm">
+        <input
+          checked={rightsConfirmed}
+          className="mt-1 h-5 w-5"
+          onChange={(event) => setRightsConfirmed(event.target.checked)}
+          type="checkbox"
+        />
+        <span>我确认拥有该课程材料的使用权，且材料不含敏感个人信息。</span>
+      </label>
+
+      {error ? (
+        <p
+          className="rounded border border-danger bg-danger-soft p-3 text-sm text-danger"
+          role="alert"
+        >
+          {error}
+        </p>
+      ) : null}
+
+      {progress ? (
+        <p aria-live="polite" className="text-sm text-ink-secondary">
+          {progress}
+        </p>
+      ) : null}
+
+      <button
+        className="h-12 rounded bg-accent text-base font-medium text-white disabled:opacity-60 disabled:cursor-not-allowed"
+        disabled={submitting || !isFormValid}
+        type="submit"
+      >
+        {submitting ? "正在创建…" : "开始生成知识地图"}
+      </button>
     </form>
   );
 }

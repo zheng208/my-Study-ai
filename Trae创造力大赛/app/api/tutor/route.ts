@@ -1,176 +1,215 @@
-import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { generateTutorQuestion } from "@/lib/ai/tutor";
+import { and, eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
-import { tutorSessions, tutorTurns } from "@/lib/db/schema";
 import {
-  getConceptForCourse,
-  getConceptSources,
-  getCourseForSession,
-  toMaterialSource,
-  toTutorSource,
-} from "@/lib/tutor/data";
-import { toTutorApiError } from "@/lib/tutor/errors";
-import { SourceInvalidError } from "@/lib/ai/concepts";
-import {
-  createRequestId,
-  elapsedMs,
-  getModelName,
-  logRequest,
-} from "@/lib/logging";
+  conceptEvidences,
+  concepts,
+  courses,
+  evidences,
+  sources,
+  tutorSessions,
+  tutorTurns,
+} from "@/lib/db/schema";
 import { isSameOrigin } from "@/lib/security/origin";
-import { ensureSession } from "@/lib/security/session";
+import { getSessionId } from "@/lib/security/session";
+import { generateQuestion, TutorGenerationError } from "@/lib/ai/tutor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const requestSchema = z.object({
+const bodySchema = z.object({
   courseId: z.string().trim().min(1),
   conceptId: z.string().trim().min(1),
 });
 
 export async function POST(request: Request) {
-  const startedAt = performance.now();
-  const requestId = createRequestId();
-
   if (!isSameOrigin(request)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  let body: unknown;
+  const sessionId = await getSessionId();
+  if (!sessionId) {
+    return NextResponse.json(
+      { error: "SESSION_EXPIRED", message: "当前会话已失效" },
+      { status: 401 },
+    );
+  }
 
+  let body: unknown;
   try {
     body = await request.json();
   } catch {
     return NextResponse.json(
-      { code: "INVALID_REQUEST", message: "请求格式不正确，请重试" },
+      { error: "INVALID_BODY", message: "请求格式错误" },
       { status: 400 },
     );
   }
 
-  const parsed = requestSchema.safeParse(body);
-
+  const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { code: "INVALID_REQUEST", message: "课程或概念参数不完整" },
+      { error: "INVALID_INPUT", message: "缺少课程或概念 ID" },
       { status: 400 },
     );
   }
 
-  const sessionId = await ensureSession();
-  const course = getCourseForSession(parsed.data.courseId, sessionId);
+  const course = db
+    .select({ id: courses.id, status: courses.status })
+    .from(courses)
+    .where(
+      and(
+        eq(courses.id, parsed.data.courseId),
+        eq(courses.sessionId, sessionId),
+      ),
+    )
+    .get();
 
   if (!course || course.status !== "ready") {
     return NextResponse.json(
-      { code: "COURSE_NOT_FOUND", message: "课程不存在或尚未生成完成" },
+      { error: "COURSE_NOT_READY", message: "课程未就绪" },
       { status: 404 },
     );
   }
 
-  const concept = getConceptForCourse(course.id, parsed.data.conceptId);
+  const concept = db
+    .select()
+    .from(concepts)
+    .where(
+      and(
+        eq(concepts.id, parsed.data.conceptId),
+        eq(concepts.courseId, parsed.data.courseId),
+      ),
+    )
+    .get();
 
   if (!concept) {
     return NextResponse.json(
-      { code: "CONCEPT_NOT_FOUND", message: "概念不存在" },
+      { error: "CONCEPT_NOT_FOUND", message: "概念不存在" },
       { status: 404 },
     );
   }
 
-  const sourceRows = getConceptSources(course.id, concept.id);
+  const sourceRows = db
+    .select({
+      sourceId: evidences.sourceId,
+      sourceType: sources.type,
+      pageNumber: sources.pageNumber,
+      paragraphIndex: sources.paragraphIndex,
+      title: sources.title,
+      text: sources.text,
+    })
+    .from(conceptEvidences)
+    .innerJoin(evidences, eq(conceptEvidences.evidenceId, evidences.id))
+    .innerJoin(sources, eq(evidences.sourceId, sources.id))
+    .where(
+      and(
+        eq(conceptEvidences.conceptId, parsed.data.conceptId),
+        eq(evidences.courseId, parsed.data.courseId),
+      ),
+    )
+    .all();
 
   if (sourceRows.length === 0) {
-    const error = toTutorApiError(new SourceInvalidError());
     return NextResponse.json(
-      { code: error.code, message: error.message },
-      { status: error.status },
+      { error: "NO_SOURCE", message: "该概念没有来源" },
+      { status: 400 },
     );
   }
 
+  const sourceInputs = sourceRows.map((r) => ({
+    id: r.sourceId,
+    label:
+      r.sourceType === "slide"
+        ? `PPT ${r.pageNumber}`
+        : `笔记 ${(r.paragraphIndex ?? 0) + 1}`,
+    title: r.title,
+    text: r.text,
+  }));
+
+  let question;
   try {
-    const generated = await generateTutorQuestion({
-      conceptName: concept.name,
-      conceptSummary: concept.summary,
-      sources: sourceRows.map(toMaterialSource),
-    });
-    const tutorSessionId = randomUUID();
-    const now = new Date();
-    const sourceMap = new Map(
-      sourceRows.map((source) => [source.id, toTutorSource(source)]),
-    );
-    const citedSources = generated.sourceIds
-      .map((sourceId) => sourceMap.get(sourceId))
-      .filter((source): source is NonNullable<typeof source> => Boolean(source));
+    question = await generateQuestion(concept.name, concept.summary, sourceInputs);
+  } catch (err) {
+    if (err instanceof TutorGenerationError) {
+      if (err.kind === "config") {
+        return NextResponse.json(
+          { error: "GENERATION_FAILED", message: "模型服务未配置" },
+          { status: 500 },
+        );
+      }
+      if (err.kind === "timeout") {
+        return NextResponse.json(
+          { error: "LLM_TIMEOUT", message: "模型响应超时，请重试" },
+          { status: 502 },
+        );
+      }
+      return NextResponse.json(
+        { error: "LLM_TIMEOUT", message: "模型服务暂时不可用" },
+        { status: 502 },
+      );
+    }
+    throw err;
+  }
 
-    db.transaction((tx) => {
-      tx.insert(tutorSessions)
-        .values({
-          id: tutorSessionId,
-          courseId: course.id,
-          conceptId: concept.id,
-          state: "awaiting_answer",
-          attempt: 0,
-          hintLevel: 0,
-          createdAt: now,
-        })
-        .run();
-
-      tx.insert(tutorTurns)
-        .values({
-          id: randomUUID(),
-          sessionId: tutorSessionId,
-          role: "tutor",
-          content: generated.question,
-          diagnosisJson: JSON.stringify({
-            kind: "question",
-            ...generated,
-          }),
-          citationsJson: JSON.stringify(generated.sourceIds),
-          createdAt: now,
-        })
-        .run();
-    });
-
-    logRequest({
-      requestId,
-      courseId: course.id,
-      stage: "tutor_start",
-      durationMs: elapsedMs(startedAt),
-      model: getModelName(),
-    });
-
-    return NextResponse.json({
-      sessionId: tutorSessionId,
-      state: "awaiting_answer",
-      attempt: 0,
-      hintLevel: 0,
-      concept: {
-        id: concept.id,
-        name: concept.name,
-        summary: concept.summary,
-        masteryState: concept.masteryState,
-      },
-      question: generated.question,
-      sources: citedSources,
-    });
-  } catch (error) {
-    const apiError = toTutorApiError(error);
-
-    logRequest(
-      {
-        requestId,
-        courseId: course.id,
-        stage: "tutor_start_error",
-        durationMs: elapsedMs(startedAt),
-        errorCode: apiError.code,
-        model: getModelName(),
-      },
-      "error",
-    );
-
+  if (!question) {
     return NextResponse.json(
-      { code: apiError.code, message: apiError.message },
-      { status: apiError.status },
+      { error: "GENERATION_FAILED", message: "问题生成失败" },
+      { status: 502 },
     );
   }
+
+  const tutorSessionId = randomUUID();
+
+  const citationsJson = JSON.stringify(question.citations);
+  const labels = question.citations.map((cid) => {
+    const row = sourceRows.find((r) => r.sourceId === cid);
+    if (!row) return null;
+    return {
+      sourceId: cid,
+      label:
+        row.sourceType === "slide"
+          ? `PPT ${row.pageNumber}`
+          : `笔记 ${(row.paragraphIndex ?? 0) + 1}`,
+      text: row.text,
+      type: row.sourceType,
+      pageNumber: row.pageNumber,
+      paragraphIndex: row.paragraphIndex,
+    };
+  }).filter((x): x is NonNullable<typeof x> => x !== null);
+
+  db.transaction((tx) => {
+    tx.insert(tutorSessions)
+      .values({
+        id: tutorSessionId,
+        courseId: parsed.data.courseId,
+        conceptId: parsed.data.conceptId,
+        state: "awaiting_answer",
+        attempt: 0,
+        hintLevel: 0,
+        createdAt: new Date(),
+      })
+      .run();
+
+    tx.insert(tutorTurns)
+      .values({
+        id: randomUUID(),
+        sessionId: tutorSessionId,
+        role: "tutor",
+        content: question.question,
+        citationsJson,
+        createdAt: new Date(),
+      })
+      .run();
+  }) ;
+
+  return NextResponse.json({
+    sessionId: tutorSessionId,
+    state: "awaiting_answer",
+    question: question.question,
+    citations: question.citations,
+    sourceLabels: labels,
+    attempt: 0,
+  });
 }

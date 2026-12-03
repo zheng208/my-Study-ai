@@ -9,21 +9,19 @@ import {
   type ConceptSourceInput,
 } from "@/lib/ai/concepts";
 import { db } from "@/lib/db";
-import { buildFocusPoints } from "@/lib/focus-points";
-import {
-  createRequestId,
-  elapsedMs,
-  getModelName,
-  logRequest,
-} from "@/lib/logging";
 import {
   conceptEvidences,
   concepts as conceptsTable,
   courses,
   evidences,
-  focusPoints as focusPointsTable,
+  focusPoints,
   sources,
 } from "@/lib/db/schema";
+import {
+  computeFocusPoints,
+  type FocusPointInputConcept,
+  type FocusPointInputSource,
+} from "@/lib/focus-points";
 import {
   NoTextLayerError,
   parseCourseDocument,
@@ -32,6 +30,7 @@ import {
   type ParsedPage,
 } from "@/lib/parsers";
 import { splitNoteParagraphs } from "@/lib/parsers/notes";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { isSameOrigin } from "@/lib/security/origin";
 import { ensureSession } from "@/lib/security/session";
 
@@ -52,9 +51,7 @@ type ErrorCode =
   | "PARSE_FAILED"
   | "LLM_TIMEOUT"
   | "SOURCE_INVALID"
-  | "SESSION_EXPIRED"
-  | "INVALID_REQUEST"
-  | "PROCESS_FAILED";
+  | "SESSION_EXPIRED";
 
 const ERROR_MESSAGES: Record<ErrorCode, string> = {
   FILE_TOO_LARGE: "文件超过 50 MB",
@@ -65,8 +62,6 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
   LLM_TIMEOUT: "模型响应超时，请重试",
   SOURCE_INVALID: "无法确认回答来源，请重试",
   SESSION_EXPIRED: "当前会话已失效，请重新开始",
-  INVALID_REQUEST: "请求格式不正确，请重试",
-  PROCESS_FAILED: "课程生成失败，请重试",
 };
 
 type SourceRecord = {
@@ -103,7 +98,7 @@ function errorResponse(code: ErrorCode, status = 400): Response {
 }
 
 function validationError(message: string, status = 400): Response {
-  return ndjson({ type: "error", code: "INVALID_REQUEST", message }, status);
+  return ndjson({ type: "error", message }, status);
 }
 
 function errorEvent(error: unknown): {
@@ -160,7 +155,6 @@ function errorEvent(error: unknown): {
 
   return {
     type: "error",
-    code: "PROCESS_FAILED",
     message: "课程生成失败，请重试",
   };
 }
@@ -234,9 +228,6 @@ function buildSources(
 }
 
 export async function POST(request: Request) {
-  const startedAt = performance.now();
-  const requestId = createRequestId();
-
   if (!isSameOrigin(request)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
@@ -291,6 +282,12 @@ export async function POST(request: Request) {
   }
 
   const sessionId = await ensureSession();
+
+  const rl = checkRateLimit(sessionId, RATE_LIMITS.process);
+  if (!rl.allowed) {
+    return errorResponse("PARSE_FAILED", 429);
+  }
+
   const courseId = randomUUID();
   const encoder = new TextEncoder();
 
@@ -301,54 +298,43 @@ export async function POST(request: Request) {
       };
 
       try {
-        const parseStartedAt = performance.now();
         send({ type: "progress", stage: "parse", percent: 15 });
 
         const pages = await parseCourseDocument(file);
         send({ type: "progress", stage: "parse", percent: 45 });
-        logRequest({
-          requestId,
-          courseId,
-          stage: "parse",
-          durationMs: elapsedMs(parseStartedAt),
-          model: getModelName(),
-        });
 
         const noteParagraphs = splitNoteParagraphs(notesValue);
         const sourceRecords = buildSources(courseId, pages, noteParagraphs);
 
         send({ type: "progress", stage: "concepts", percent: 55 });
 
-        const conceptsStartedAt = performance.now();
         const conceptInputs: ConceptSourceInput[] = sourceRecords.map(
           ({ id, label, title, text }) => ({ id, label, title, text }),
         );
         const extractedConcepts = await generateConcepts(conceptInputs);
 
         send({ type: "progress", stage: "index", percent: 85 });
-        logRequest({
-          requestId,
-          courseId,
-          stage: "concepts",
-          durationMs: elapsedMs(conceptsStartedAt),
-          model: getModelName(),
-        });
 
         const sourceMap = new Map(
           sourceRecords.map((source) => [source.id, source]),
         );
-        const conceptPlans = extractedConcepts.map((concept) => ({
-          ...concept,
-          conceptId: randomUUID(),
-        }));
-        const focusCandidates = buildFocusPoints(
-          conceptPlans.map((concept) => ({
-            id: concept.conceptId,
-            name: concept.name,
-            sourceIds: concept.sourceIds,
-          })),
-          sourceRecords,
+
+        const focusSourceInputs: FocusPointInputSource[] = sourceRecords.map(
+          (s) => ({
+            id: s.id,
+            type: s.type,
+            pageNumber: s.pageNumber,
+            paragraphIndex: s.paragraphIndex,
+            title: s.title,
+            text: s.text,
+          }),
         );
+
+        const conceptRecords: Array<{
+          conceptId: string;
+          name: string;
+          sourceIds: string[];
+        }> = [];
 
         db.transaction((tx) => {
           tx.insert(courses)
@@ -376,10 +362,12 @@ export async function POST(request: Request) {
             )
             .run();
 
-          for (const concept of conceptPlans) {
+          for (const concept of extractedConcepts) {
+            const conceptId = randomUUID();
+
             tx.insert(conceptsTable)
               .values({
-                id: concept.conceptId,
+                id: conceptId,
                 courseId,
                 name: concept.name,
                 summary: concept.summary,
@@ -387,6 +375,12 @@ export async function POST(request: Request) {
                 masteryScore: 0,
               })
               .run();
+
+            conceptRecords.push({
+              conceptId,
+              name: concept.name,
+              sourceIds: concept.sourceIds,
+            });
 
             for (const sourceId of concept.sourceIds) {
               const source = sourceMap.get(sourceId);
@@ -409,7 +403,7 @@ export async function POST(request: Request) {
 
               tx.insert(conceptEvidences)
                 .values({
-                  conceptId: concept.conceptId,
+                  conceptId,
                   evidenceId,
                   role: "primary",
                 })
@@ -417,45 +411,34 @@ export async function POST(request: Request) {
             }
           }
 
-          if (focusCandidates.length > 0) {
-            tx.insert(focusPointsTable)
-              .values(
-                focusCandidates.map((focusPoint) => ({
-                  id: randomUUID(),
-                  courseId,
-                  conceptId: focusPoint.conceptId,
-                  score: focusPoint.score,
-                  reasonsJson: JSON.stringify(focusPoint.reasons),
-                })),
-              )
+          const focusConceptInputs: FocusPointInputConcept[] =
+            conceptRecords.map((c) => ({
+              conceptId: c.conceptId,
+              name: c.name,
+              sourceIds: c.sourceIds,
+            }));
+
+          const computedFps = computeFocusPoints(
+            focusConceptInputs,
+            focusSourceInputs,
+          );
+
+          for (const fp of computedFps) {
+            tx.insert(focusPoints)
+              .values({
+                id: randomUUID(),
+                courseId,
+                conceptId: fp.conceptId,
+                score: fp.score,
+                reasonsJson: JSON.stringify(fp.reasons),
+              })
               .run();
           }
         });
 
         send({ type: "complete", courseId });
-        logRequest({
-          requestId,
-          courseId,
-          stage: "process_complete",
-          durationMs: elapsedMs(startedAt),
-          model: getModelName(),
-        });
       } catch (error) {
-        const event = errorEvent(error);
-
-        logRequest(
-          {
-            requestId,
-            courseId,
-            stage: "process_error",
-            durationMs: elapsedMs(startedAt),
-            errorCode: event.code,
-            model: getModelName(),
-          },
-          "error",
-        );
-
-        send(event);
+        send(errorEvent(error));
       } finally {
         controller.close();
       }

@@ -1,0 +1,20 @@
+   ▲ Next.js 15.5.29
+   - Local:        http://127.0.0.1:3000
+   - Network:      http://127.0.0.1:3000
+   - Environments: .env.local
+
+ ✓ Starting...
+ ✓ Compiled /instrumentation in 315ms (20 modules)
+ ✓ Ready in 6.8s
+ ○ Compiling /api/courses/demo ...
+ ✓ Compiled /api/courses/demo in 619ms (438 modules)
+ POST /api/courses/demo 200 in 1708ms
+ ○ Compiling /api/courses/[id]/qa ...
+ ✓ Compiled /api/courses/[id]/qa in 720ms (783 modules)
+ POST /api/courses/42c338ea-eab6-4ae8-9617-5fa743afa126/qa 200 in 6150ms
+ POST /api/courses/demo 200 in 29ms
+ POST /api/courses/3d1423df-a77d-43a1-ac57-4208574450d0/qa 200 in 38ms
+ POST /api/courses/demo 200 in 24ms
+ POST /api/courses/2efc3bfe-7fab-41ad-804f-514cec108615/qa 200 in 852ms
+ ✓ Compiled in 35ms (8 modules)
+[?25h

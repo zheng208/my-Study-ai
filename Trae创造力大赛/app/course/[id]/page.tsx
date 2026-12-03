@@ -1,38 +1,64 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { and, eq } from "drizzle-orm";
-import { KnowledgeScreen } from "@/components/knowledge-screen";
-import { StatusBar, TopBar } from "@/components/chrome";
 import { db } from "@/lib/db";
 import {
   conceptEvidences,
   concepts as conceptsTable,
   courses,
   evidences,
-  focusPoints as focusPointsTable,
+  focusPoints,
   sources,
 } from "@/lib/db/schema";
-import { DEMO_COURSE } from "@/lib/demo-course";
-import type {
-  KnowledgeConcept,
-  KnowledgeCourse,
-  KnowledgeFocusPoint,
-} from "@/lib/knowledge-types";
 import { SESSION_COOKIE_NAME } from "@/lib/security/session";
+import { KnowledgeScreen } from "@/components/knowledge-screen";
 
 export const dynamic = "force-dynamic";
 
-type CoursePageProps = {
+type Props = {
   params: Promise<{ id: string }>;
 };
 
-export default async function CoursePage({ params }: CoursePageProps) {
+type ConceptSourceRef = {
+  type: "slide" | "note";
+  pageNumber: number | null;
+  paragraphIndex: number | null;
+  title: string | null;
+  text: string;
+};
+
+type SerializedConcept = {
+  id: string;
+  name: string;
+  summary: string;
+  masteryState: "unlearned" | "fuzzy" | "confused" | "mastered";
+  masteryScore: number;
+  sources: ConceptSourceRef[];
+};
+
+type SerializedFocusPoint = {
+  id: string;
+  conceptId: string;
+  conceptName: string;
+  score: number;
+  reasons: string[];
+  sources: ConceptSourceRef[];
+};
+
+type CoursePayload = {
+  id: string;
+  name: string;
+  school: string | null;
+  status: string;
+  isDemo: boolean;
+  conceptCount: number;
+  focusCount: number;
+  concepts: SerializedConcept[];
+  focusPoints: SerializedFocusPoint[];
+};
+
+export default async function CoursePage({ params }: Props) {
   const { id } = await params;
-
-  if (id === "demo") {
-    return <KnowledgeScreen course={DEMO_COURSE} />;
-  }
-
   const cookieStore = await cookies();
   const sessionId = cookieStore.get(SESSION_COOKIE_NAME)?.value;
 
@@ -44,25 +70,23 @@ export default async function CoursePage({ params }: CoursePageProps) {
         .get()
     : undefined;
 
-  if (!course) {
+  if (!course || course.status === "deleted") {
     return (
-      <div className="screen">
-        <StatusBar />
-        <TopBar backHref="/" title="课程不存在" />
-        <main className="page">
-          <h1 className="hero-title">课程不存在</h1>
-          <p className="hero-sub">
-            当前课程不存在，或不属于本次匿名会话。
-          </p>
-          <Link
-            className="btn btn--primary btn--block"
-            href="/create"
-            style={{ marginTop: 20 }}
-          >
-            创建新课程
-          </Link>
-        </main>
-      </div>
+      <main className="mx-auto flex min-h-dvh w-full max-w-[430px] flex-col gap-4 px-4 py-10">
+        <Link className="text-sm text-ink-secondary" href="/">
+          ‹ 返回首页
+        </Link>
+        <h1 className="text-[30px] leading-[38px] font-semibold">课程不存在</h1>
+        <p className="text-base leading-[26px] text-ink-secondary">
+          当前课程不存在，或不属于本次匿名会话。
+        </p>
+        <Link
+          className="flex h-12 items-center justify-center rounded bg-accent text-base font-medium text-white"
+          href="/create"
+        >
+          创建新课程
+        </Link>
+      </main>
     );
   }
 
@@ -72,10 +96,10 @@ export default async function CoursePage({ params }: CoursePageProps) {
     .where(eq(conceptsTable.courseId, id))
     .all();
 
-  const sourceRows = db
+  const sourceJoinRows = db
     .select({
       conceptId: conceptEvidences.conceptId,
-      sourceId: sources.id,
+      sourceId: evidences.sourceId,
       sourceType: sources.type,
       pageNumber: sources.pageNumber,
       paragraphIndex: sources.paragraphIndex,
@@ -88,80 +112,83 @@ export default async function CoursePage({ params }: CoursePageProps) {
     .where(eq(evidences.courseId, id))
     .all();
 
-  const sourcesByConcept = new Map<
-    string,
-    Array<(typeof sourceRows)[number]>
-  >();
-
-  for (const source of sourceRows) {
-    const list = sourcesByConcept.get(source.conceptId) ?? [];
-    list.push(source);
-    sourcesByConcept.set(source.conceptId, list);
+  const sourcesByConcept = new Map<string, ConceptSourceRef[]>();
+  for (const row of sourceJoinRows) {
+    const list = sourcesByConcept.get(row.conceptId) ?? [];
+    list.push({
+      type: row.sourceType,
+      pageNumber: row.pageNumber,
+      paragraphIndex: row.paragraphIndex,
+      title: row.title,
+      text: row.text,
+    });
+    sourcesByConcept.set(row.conceptId, list);
   }
 
-  const concepts: KnowledgeConcept[] = conceptRows.map((concept) => ({
-    id: concept.id,
-    name: concept.name,
-    summary: concept.summary,
-    masteryState: concept.masteryState,
-    masteryScore: Math.round(
-      concept.masteryScore <= 1 ? concept.masteryScore * 100 : concept.masteryScore,
-    ),
-    sources: (sourcesByConcept.get(concept.id) ?? []).map((source) => ({
-      id: source.sourceId,
-      type: source.sourceType,
-      location:
-        source.sourceType === "slide"
-          ? `PPT ${source.pageNumber ?? "?"}`
-          : `笔记 ${(source.paragraphIndex ?? 0) + 1}`,
-      quote: source.text.slice(0, 220),
-      note: source.title ?? undefined,
-    })),
-  }));
+  const conceptSourceIdsByConcept = new Map<string, string[]>();
+  for (const row of sourceJoinRows) {
+    const list = conceptSourceIdsByConcept.get(row.conceptId) ?? [];
+    list.push(row.sourceId);
+    conceptSourceIdsByConcept.set(row.conceptId, list);
+  }
 
   const focusRows = db
     .select()
-    .from(focusPointsTable)
-    .where(eq(focusPointsTable.courseId, id))
-    .all();
-  const focusPoints: KnowledgeFocusPoint[] = focusRows
-    .map((row) => {
-      let reasons: string[] = [];
+    .from(focusPoints)
+    .where(eq(focusPoints.courseId, id))
+    .orderBy(focusPoints.score)
+    .all()
+    .reverse();
 
-      try {
-        const parsed = JSON.parse(row.reasonsJson) as unknown;
+  const concepts: SerializedConcept[] = conceptRows.map((c) => ({
+    id: c.id,
+    name: c.name,
+    summary: c.summary,
+    masteryState: c.masteryState,
+    masteryScore: c.masteryScore,
+    sources: sourcesByConcept.get(c.id) ?? [],
+  }));
 
-        if (Array.isArray(parsed)) {
-          reasons = parsed.filter(
-            (reason): reason is string => typeof reason === "string",
-          );
+  const focusPointsList: SerializedFocusPoint[] = focusRows.map((fp) => {
+    const concept = conceptRows.find((c) => c.id === fp.conceptId);
+    const srcIds = conceptSourceIdsByConcept.get(fp.conceptId) ?? [];
+    const fps = new Set(srcIds);
+    const sourceList: ConceptSourceRef[] = [];
+    for (const row of sourceJoinRows) {
+      if (row.conceptId === fp.conceptId && fps.has(row.sourceId)) {
+        if (!sourceList.some((s) => s.type === row.sourceType && (s.pageNumber ?? s.paragraphIndex) === (row.pageNumber ?? row.paragraphIndex))) {
+          sourceList.push({
+            type: row.sourceType,
+            pageNumber: row.pageNumber,
+            paragraphIndex: row.paragraphIndex,
+            title: row.title,
+            text: row.text,
+          });
         }
-      } catch {
-        reasons = [];
       }
+    }
 
-      return {
-        conceptId: row.conceptId,
-        score: Math.round(row.score),
-        level:
-          row.score >= 70
-            ? ("high" as const)
-            : row.score >= 45
-              ? ("medium" as const)
-              : ("low" as const),
-        reasons,
-      };
-    })
-    .sort((left, right) => right.score - left.score)
-    .slice(0, 3);
+    return {
+      id: fp.id,
+      conceptId: fp.conceptId,
+      conceptName: concept?.name ?? "概念",
+      score: fp.score,
+      reasons: JSON.parse(fp.reasonsJson) as string[],
+      sources: sourceList,
+    };
+  });
 
-  const knowledgeCourse: KnowledgeCourse = {
+  const payload: CoursePayload = {
     id: course.id,
     name: course.name,
-    meta: `${concepts.length} 个概念 · ${focusPoints.length} 个重点候选`,
+    school: course.school,
+    status: course.status,
+    isDemo: course.isDemo,
+    conceptCount: concepts.length,
+    focusCount: focusPointsList.length,
     concepts,
-    focusPoints,
+    focusPoints: focusPointsList,
   };
 
-  return <KnowledgeScreen course={knowledgeCourse} />;
+  return <KnowledgeScreen data={payload} />;
 }

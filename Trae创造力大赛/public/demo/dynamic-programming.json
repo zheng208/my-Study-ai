@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "label": "合成演示数据",
+  "course": {
+    "name": "算法设计与分析 — 动态规划",
+    "school": "示例课程"
+  },
+  "sources": [
+    { "id": "src-1", "type": "slide", "pageNumber": 1, "paragraphIndex": null, "title": "动态规划基本思想", "text": "动态规划是一种把原问题分解为子问题的算法思想。子问题重叠、最优子结构是两个核心特征。" },
+    { "id": "src-2", "type": "slide", "pageNumber": 2, "paragraphIndex": null, "title": "最优子结构", "text": "最优子结构指全局最优解可以由子问题的最优解构造出来。动态规划和分治都具有这个性质。" },
+    { "id": "src-3", "type": "slide", "pageNumber": 3, "paragraphIndex": null, "title": "重叠子问题", "text": "重叠子问题是动态规划区别于分治的关键。同一个子问题会被多次求解，因此需要记忆化或自底向上。" },
+    { "id": "src-4", "type": "slide", "pageNumber": 4, "paragraphIndex": null, "title": "状态转移方程", "text": "设计动态规划的关键是写出状态转移方程。以背包问题为例：dp[i][w] = max(dp[i-1][w], dp[i-1][w-wi] + vi)。" },
+    { "id": "src-5", "type": "slide", "pageNumber": 5, "paragraphIndex": null, "title": "例题：最长公共子序列", "text": "LCS 是经典的动态规划例题。设 dp[i][j] 表示两个前缀的 LCS 长度，转移方程为：若字符相等则 dp[i][j] = dp[i-1][j-1] + 1，否则取 max(dp[i-1][j], dp[i][j-1])。" },
+    { "id": "src-6", "type": "slide", "pageNumber": 6, "paragraphIndex": null, "title": "例题：0/1 背包", "text": "0/1 背包问题中每个物品只能选一次。经典例题：给定物品重量和价值，求容量为 W 的背包能装的最大价值。使用二维或一维滚动数组求解。" },
+    { "id": "src-7", "type": "note", "pageNumber": null, "paragraphIndex": 0, "title": null, "text": "动态规划的解题步骤：1）定义状态，明确 dp 数组含义；2）写出状态转移方程；3）确定初始值；4）确定遍历顺序。动态规划。动态规划的关键在于状态设计。" }
+  ],
+  "concepts": [
+    { "id": "c-1", "name": "动态规划基本思想", "summary": "把大问题分解为重叠子问题，通过记忆化避免重复计算。", "sourceIds": ["src-1", "src-7"] },
+    { "id": "c-2", "name": "最优子结构", "summary": "全局最优解可由子问题最优解构造。", "sourceIds": ["src-2", "src-7"] },
+    { "id": "c-3", "name": "重叠子问题", "summary": "同一个子问题会被多次求解，是 DP 区别于分治的标志。", "sourceIds": ["src-3", "src-7"] },
+    { "id": "c-4", "name": "状态转移方程", "summary": "描述子问题之间如何推导出更大子问题的解。", "sourceIds": ["src-4", "src-7"] },
+    { "id": "c-5", "name": "最长公共子序列", "summary": "LCS 是经典二维 DP 例题。", "sourceIds": ["src-5"] },
+    { "id": "c-6", "name": "0/1 背包", "summary": "每个物品选或不选，一维滚动数组可优化空间。", "sourceIds": ["src-6"] }
+  ],
+  "focusPoints": [
+    { "conceptId": "c-1", "score": 92, "reasons": ["PPT 第 1 页作为独立标题出现", "笔记中重复出现 3 次", "关联多个来源"] },
+    { "conceptId": "c-3", "score": 85, "reasons": ["位于课件标题层级", "关联例题或应用", "跨多页/段落出现"] },
+    { "conceptId": "c-4", "score": 78, "reasons": ["位于课件标题层级", "笔记中出现 2 次", "关联多个来源"] }
+  ]
+}

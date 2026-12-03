@@ -40,13 +40,8 @@
 | [docs/课脉-Lite-需求文档.md](docs/课脉-Lite-需求文档.md) | 产品范围、五屏需求、AI 行为、验收标准、隐私合规 |
 | [docs/课脉-Lite-技术方案.md](docs/课脉-Lite-技术方案.md) | 技术选型、目录结构、数据模型、API、安全与测试计划 |
 | [docs/课脉-Lite-UI设计文档.md](docs/课脉-Lite-UI设计文档.md) | 视觉令牌、移动布局、核心组件、五屏规格 |
-| 设计稿源码（外部） | `C:\Users\Lenovo\AppData\Roaming\Open Design\namespaces\release-stable-win\data\projects\014f2ca4-5ec4-461d-9bf3-8fd37963043e`：S01—S05 移动端 HTML、`assets/system.css`、原型说明 |
 | [docs/TRAE-AI全国大学生创造力大赛-赛事分析.md](docs/TRAE-AI全国大学生创造力大赛-赛事分析.md) | 赛事规则、评审权重、提交材料、演示建议与风险清单 |
-| [docs/课脉-Lite-BPMN与开发进度台账.md](docs/课脉-Lite-BPMN与开发进度台账.md) | 当前业务流程、完成度、缺口、验证记录和下一阶段执行顺序 |
-| [docs/课脉-Lite-核心业务流程.bpmn](docs/课脉-Lite-核心业务流程.bpmn) | 可导入 BPMN 工具的当前业务流程 |
 | [README.md](README.md) | 可点击原型交付包说明，仅作背景参考 |
-
-> 设计稿源码位于仓库外部，仅作只读参考；落地实现与视觉令牌以本仓库 `app/` 和 `docs/` 为准。
 
 阅读顺序建议：
 
@@ -63,26 +58,7 @@
 - 解析已完成：PPTX 按 slide 编号还原页序并提取 `<a:t>` 文本；PDF 使用 `pdfjs-dist` 提取文字；超过 30 页拒绝，纯文本少于 200 字符判定为无文本层。
 - 概念生成已完成：调用 OpenAI-compatible LLM，Zod 校验输出，来源 ID 必须属于当前课程；生成后写入 concepts、evidences、concept_evidences，课程状态置为 `ready`。
 - 概念生成需要在 `.env.local` 配置 `LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL`；未配置时接口返回明确提示。
-- 五屏 UI 已按 OpenDesign 设计稿还原：S01 首页、S02 创建课程、S03 知识星图/列表、S04 学习教练、S05 复习报告。
-- S04 已接入真实闭环：`POST /api/tutor` 生成首题，`POST /api/tutor/{id}/turn` 完成回答、诊断、提示与第二次回答后的解释，`POST /api/tutor/{id}/finish` 更新掌握分数并写入确定性复习报告；`/course/demo/tutor` 仍保留本地演示兜底。
-- S05 已接入真实报告：报告页读取最新 `reports` 记录并解析 `statusJson` / `actionsJson`，无报告时显示空态；`/course/demo/report` 仍使用合成演示数据兜底。
-- 演示素材：`public/demo/dynamic-programming-demo.pptx` 与 `public/demo/dynamic-programming-notes.txt`，均为合成演示数据，已用真实链路验证可生成 8 个概念。
-- 重点候选已落地：生成课程时按确定性规则写入 `focus_points`（每课最多 3 个），S03 展示排名、分数与 2—3 条可解释理由。
-- 引用问答已落地：`POST /api/courses/{id}/qa` 使用关键词检索 Top 5，服务端校验来源并生成引用，资料不足时固定拒答；S03 已增加「问这门课」面板。
-- 已补 Playwright E2E（`tests/e2e`）：390px 示例课程五屏闭环、星图/列表一致性、来源证据抽屉、问答键盘提交、创建课程错误恢复；`npm run test:e2e` 已通过。
-- 最近一次审计确认 `npm run lint`、`npm test`（4 个文件、15 项）和生产构建通过；单独执行 `npm run typecheck` 也通过。
-- 当前仍需完成真实课程全链路回归、P1 正确性修复和公网部署验证；详细问题与顺序见 `docs/课脉-Lite-BPMN与开发进度台账.md`。
-
-### 4.0 下次接手优先顺序
-
-1. 先读本文件，再读 BPMN 与开发进度台账；
-2. 检查 `.env.local` 配置，不输出任何密钥；
-3. 停止占用 3000 端口的旧开发进程，避免旧服务导致 E2E 指向错误实例；
-4. 依次运行 `npm run typecheck`、`npm run lint`、`npm test`、`npm run test:e2e`、`npm run build`；
-5. 先修台账中的 P1 正确性问题；
-6. 使用真实 PPTX/PDF 完成上传、重点、问答、两次教练回答和真实报告闭环；
-7. 完成 Embedding/混合检索、部署与赛事材料；
-8. 每个关键阶段保存截图和 TRAE Session ID。
+- 尚未实现：重点候选、知识星图、问答、学习教练、复习报告。
 
 ### 4.1 常用命令
 
@@ -110,7 +86,7 @@
 | 运行时 | Node.js 22 LTS 及以上；Route Handlers 固定 `runtime = "nodejs"`，不使用 Edge Runtime |
 | Web | Next.js 15 App Router、React 19、TypeScript 5（strict） |
 | 样式 | Tailwind CSS 4 + CSS Variables |
-| 数据 | SQLite + Drizzle ORM；`better-sqlite3` 驱动；`drizzle-kit` 迁移；WAL + `foreign_keys=ON` |
+| 数据 | SQLite + Drizzle ORM；运行时使用 `sql.js`（WASM）驱动，避免原生模块的 Node/glibc 兼容问题；`drizzle-kit` 迁移；启动时自动建表；`foreign_keys=ON` |
 | PDF | `pdfjs-dist` Node legacy 构建逐页提取文本，不启用浏览器 Worker |
 | PPTX | `fflate` 解压 Open XML，`fast-xml-parser` 读取 `slideN.xml` 的 `<a:t>` |
 | 上传与流式 | Web `Request.formData()` 处理 multipart；`ReadableStream` 输出 `application/x-ndjson` 进度 |
@@ -132,17 +108,14 @@ app/
 ├── layout.tsx
 ├── page.tsx                    # S01 首页
 ├── globals.css
-├── design-system.css           # 设计稿基础样式
-├── screens.css                 # 五屏页面级样式
 ├── create/page.tsx             # S02 上传
-├── course/[id]/page.tsx        # S03 知识星图/列表
+├── course/[id]/page.tsx        # S03 知识地图
 ├── course/[id]/tutor/page.tsx  # S04 学习教练
 ├── course/[id]/report/page.tsx # S05 复习报告
 └── api/
     ├── health/route.ts         # 健康检查
     ├── session/route.ts        # 匿名会话
-    ├── courses/process/route.ts # 上传与课程创建
-    └── courses/[id]/route.ts   # 删除课程数据
+    └── courses/process/route.ts # 上传与课程创建
 lib/
 ├── db/
 │   ├── index.ts                # SQLite + Drizzle 连接
@@ -160,19 +133,11 @@ lib/
 │   └── concepts.ts             # LLM 概念生成与来源校验
 ├── retrieval/
 ├── tutor/
-├── security/
-│   ├── session.ts              # 匿名会话 Cookie
-│   └── origin.ts               # 同源校验
-├── knowledge-types.ts          # 星图/概念前端类型
-└── demo-course.ts              # 合成演示课程
+└── security/
+    ├── session.ts              # 匿名会话 Cookie
+    └── origin.ts               # 同源校验
 components/
-├── create-course-form.tsx      # S02 上传表单
-├── knowledge-screen.tsx        # S03 星图/列表
-├── tutor-screen.tsx            # S04 学习教练
-├── report-screen.tsx           # S05 复习报告
-├── chrome.tsx                  # 状态栏/顶栏/底部导航
-├── evidence-drawer.tsx         # 来源证据抽屉
-└── icons.tsx                   # 内联图标
+└── create-course-form.tsx      # S02 上传表单
 public/demo/
 tests/
 ├── unit/
@@ -184,10 +149,10 @@ data/                           # 本地 SQLite 数据目录
 
 ### 5.3 实现层落地约束
 
-- 单实例假设：`better-sqlite3` 与进程内限流要求单实例部署；SQLite 文件必须挂载持久化卷，不能放在容器临时层。
+- 单实例假设：WASM SQLite（`sql.js`）与进程内限流要求单实例部署；SQLite 文件必须位于可写目录，容器化部署时挂载持久化卷，不能放在容器临时层。
 - 运行时：所有上传、解析、数据库和模型调用路由固定在 Node.js runtime，不能部署到 Edge Runtime。
 - 文件生命周期：上传文件只在内存或临时目录处理，解析完成后立即删除；单文件 50 MB、30 页、纯文本少于 200 字符即拒绝。
-- 启动清理：通过 `instrumentation.ts` 在服务启动时清理超过 7 天的匿名会话；Node 逻辑放在 `instrumentation.node.ts`，避免被 Edge 编译。不引入 cron、独立 Worker 或外部调度。
+- 启动清理：通过 `instrumentation.ts` 在服务启动时清理超过 7 天的匿名会话，不引入 cron、独立 Worker 或外部调度。
 - 环境变量：`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`、`EMBEDDING_MODEL`、`DATABASE_PATH`；仅在服务端读取，`.env.local` 不提交。
 - 降级路径：Embedding 失败时降级关键词检索并标记「仅使用关键词检索」；模型失败重试一次，仍失败返回安全拒答。
 - 离线兜底：`public/demo/dynamic-programming.json` 保存完整预解析示例，外部模型不可用时仍可演示。
@@ -327,31 +292,18 @@ data/                           # 本地 SQLite 数据目录
 
 ### 8.5 错误码
 
-错误码以 `docs/课脉-Lite-技术方案.md` 第 16.1 节为唯一来源，代码与文档需同步：
+不自行发明错误码，复用技术方案中的定义：
 
 | 错误码 | 用户提示 |
 |---|---|
-| `INVALID_REQUEST` | 请求格式不正确，请重试 |
-| `SESSION_EXPIRED` | 当前会话已失效，请重新开始 |
-| `RATE_LIMITED` | 请求过于频繁，请稍后再试 |
-| `COURSE_NOT_FOUND` | 课程不存在或尚未生成完成 |
-| `CONCEPT_NOT_FOUND` | 概念不存在 |
 | `FILE_TOO_LARGE` | 文件超过 50 MB |
 | `TOO_MANY_PAGES` | 课件超过 30 页 |
 | `NO_TEXT_LAYER` | 未提取到足够文字，请上传文字版 |
 | `NOTES_REQUIRED` | 请至少粘贴 50 个字符的笔记 |
 | `PARSE_FAILED` | 文件无法解析，请重新上传 |
-| `PROCESS_FAILED` | 课程生成失败，请重试 |
 | `LLM_TIMEOUT` | 模型响应超时，请重试 |
-| `LLM_NOT_CONFIGURED` | 模型未配置，请设置 LLM_API_KEY 与 LLM_MODEL 后重试 |
 | `SOURCE_INVALID` | 无法确认回答来源，请重试 |
-| `QA_FAILED` | 问答暂时不可用，请重试 |
-| `SESSION_NOT_FOUND` | 复习会话不存在 |
-| `ANSWER_REQUIRED` | 请先写下你的回答 |
-| `TUTOR_COMPLETED` | 本次复习已结束 |
-| `TUTOR_STATE_INVALID` | 复习状态异常，请重新开始 |
-| `TUTOR_INCOMPLETE` | 请先完成至少一次回答 |
-| `TUTOR_FAILED` | 学习教练暂时不可用，请重试 |
+| `SESSION_EXPIRED` | 当前会话已失效，请重新开始 |
 
 ## 9. 工程约定
 

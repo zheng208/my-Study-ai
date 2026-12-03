@@ -15,7 +15,7 @@
 
 
 # valueof 、 toString
-  valueof()  将包装类对象转换为原始值
+  valueof()  将包装类对象转换为原始值 new Number(100)
   toString()  将对象转换为字符串
 
 

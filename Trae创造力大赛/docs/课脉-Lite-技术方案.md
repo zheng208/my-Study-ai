@@ -487,31 +487,16 @@ newScore = 0.65 * oldScore + 0.35 * observation
 
 ### 16.1 错误码
 
-错误码以本节为唯一来源，代码与文档需同步：
-
 | 错误码 | 用户提示 |
 |---|---|
-| `INVALID_REQUEST` | 请求格式不正确，请重试 |
-| `SESSION_EXPIRED` | 当前会话已失效，请重新开始 |
-| `RATE_LIMITED` | 请求过于频繁，请稍后再试 |
-| `COURSE_NOT_FOUND` | 课程不存在或尚未生成完成 |
-| `CONCEPT_NOT_FOUND` | 概念不存在 |
 | `FILE_TOO_LARGE` | 文件超过 50 MB |
 | `TOO_MANY_PAGES` | 课件超过 30 页 |
 | `NO_TEXT_LAYER` | 未提取到足够文字，请上传文字版 |
 | `NOTES_REQUIRED` | 请至少粘贴 50 个字符的笔记 |
 | `PARSE_FAILED` | 文件无法解析，请重新上传 |
-| `PROCESS_FAILED` | 课程生成失败，请重试 |
 | `LLM_TIMEOUT` | 模型响应超时，请重试 |
-| `LLM_NOT_CONFIGURED` | 模型未配置，请设置 LLM_API_KEY 与 LLM_MODEL 后重试 |
 | `SOURCE_INVALID` | 无法确认回答来源，请重试 |
-| `QA_FAILED` | 问答暂时不可用，请重试 |
-| `SESSION_NOT_FOUND` | 复习会话不存在 |
-| `ANSWER_REQUIRED` | 请先写下你的回答 |
-| `TUTOR_COMPLETED` | 本次复习已结束 |
-| `TUTOR_STATE_INVALID` | 复习状态异常，请重新开始 |
-| `TUTOR_INCOMPLETE` | 请先完成至少一次回答 |
-| `TUTOR_FAILED` | 学习教练暂时不可用，请重试 |
+| `SESSION_EXPIRED` | 当前会话已失效，请重新开始 |
 
 ### 16.2 数据清理
 
