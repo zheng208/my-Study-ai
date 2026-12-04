@@ -1,5 +1,5 @@
 // 用户输入
-const playerAction = process.argv[process.argv.length - 1]
+const playerAction = process.argv[process.argv.length - 1]//avgv
 // 电脑的输入
 const arr = ['rock', 'scissor', 'paper']
 const computerAction = arr[Math.floor(Math.random() * 3)]
