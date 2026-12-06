@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>生活常识小问卷</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+
+<body>
+  <div class="decor" aria-hidden="true">
+    <span class="decor__a"></span>
+    <span class="decor__b"></span>
+  </div>
+
+  <header class="site-header">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+          stroke-linejoin="round">
+          <path d="M20 4c0 8-4.5 13-10 13a5 5 0 0 1-5-5C5 6.5 11 4 20 4Z" />
+          <path d="M4 20c1.5-4 4-7 8-9" />
+        </svg>
+      </span>
+      <span class="brand__name">生活常识小问卷</span>
+    </div>
+    <p class="site-meta" id="siteMeta">匿名作答 · <span class="questionCount">2</span>题 · 100 分</p>
+  </header>
+
+  <main>
+    <section class="screen home" id="screen-home" aria-labelledby="homeTitle">
+      <div class="home__copy">
+        <p class="home__eyebrow"><span class="questionCount">2</span> 道题 · 100 分 · 约 2 分钟</p>
+        <h1 class="home__title" id="homeTitle">生活里的小常识，你知道多少？</h1>
+        <p class="home__desc">从 <span class="total">30</span> 道生活题目中随机抽取 <span class="questionCount">2</span>  道，每题 <span class="questionScore">20</span> 分，完成后查看得分。</p>
+        <div class="home__cta">
+          <button class="btn btn--primary" id="startBtn" type="button">
+            <span id="startLabel">开始答题</span>
+            <span class="btn__spinner" aria-hidden="true"></span>
+            <svg class="od-icon btn__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 12h15" />
+              <path d="m13 6 6 6-6 6" />
+            </svg>
+          </button>
+        </div>
+        <div class="notice notice--error" id="createError" role="alert" hidden>
+          <svg class="od-icon notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 8v5" />
+            <path d="M12 16.5v.01" />
+          </svg>
+          <div class="notice__body">
+            <p class="notice__title">暂时无法开始答题</p>
+            <p class="notice__text">请检查网络后重试，本次没有产生成绩。</p>
+          </div>
+          <button class="btn-link" id="createRetry" type="button">重试</button>
+        </div>
+        <div class="home__chips">
+          <span class="chip"><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m5 12 4.5 4.5L19 7" />
+            </svg>随机抽题</span>
+          <span class="chip"><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m5 12 4.5 4.5L19 7" />
+            </svg>每题 <span class="questionScore">20</span> 分</span>
+          <span class="chip"><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m5 12 4.5 4.5L19 7" />
+            </svg>无需登录</span>
+        </div>
+      </div>
+
+      <div class="hero-art" aria-hidden="true">
+        <span class="hero-art__blob"></span>
+        <span class="hero-art__dot hero-art__dot--a"></span>
+        <span class="hero-art__dot hero-art__dot--b"></span>
+        <div class="art-card">
+          <div class="art-card__top">
+            <span class="art-card__label">今日小常识</span>
+            <span class="art-card__count">03 / 05</span>
+          </div>
+          <div class="art-card__track"><span class="art-card__fill"></span></div>
+          <div class="art-card__icons">
+            <span class="art-tile art-tile--leaf">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M20 4c0 8-4.5 13-10 13a5 5 0 0 1-5-5C5 6.5 11 4 20 4Z" />
+                <path d="M4 20c1.5-4 4-7 8-9" />
+              </svg>
+            </span>
+            <span class="art-tile art-tile--cup">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M7 4h10l-1.1 14a2 2 0 0 1-2 1.9h-3.8a2 2 0 0 1-2-1.9L7 4Z" />
+                <path d="M7.6 9h8.8" />
+              </svg>
+            </span>
+            <span class="art-tile art-tile--bulb">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M9.5 18h5" />
+                <path d="M10.5 21h3" />
+                <path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z" />
+              </svg>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <p class="sr-only" id="srLive" aria-live="polite"></p>
+</body>
+<script src="./index.js"></script>
+
+</html>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>生活常识小问卷</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+
+<body>
+  <div class="decor" aria-hidden="true">
+    <span class="decor__a"></span>
+    <span class="decor__b"></span>
+  </div>
+
+  <header class="site-header">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+          stroke-linejoin="round">
+          <path d="M20 4c0 8-4.5 13-10 13a5 5 0 0 1-5-5C5 6.5 11 4 20 4Z" />
+          <path d="M4 20c1.5-4 4-7 8-9" />
+        </svg>
+      </span>
+      <span class="brand__name">生活常识小问卷</span>
+    </div>
+    <p class="site-meta" id="siteMeta">匿名作答 · 5 题 · 100 分</p>
+  </header>
+
+  <main>
+
+    <section class="screen quiz" id="screen-quiz">
+      <h1 class="sr-only">生活常识答题</h1>
+      <div class="progress">
+        <div class="progress__meta">
+          <span class="progress__label" id="progressLabel">第 1 / 5 题</span>
+          <span class="progress__percent" id="progressPercent">20%</span>
+        </div>
+        <div class="progress__track" id="progressBar" role="progressbar" aria-label="答题进度" aria-valuemin="1"
+          aria-valuemax="5" aria-valuenow="1">
+          <span class="progress__fill" id="progressFill"></span>
+        </div>
+      </div>
+
+      <div class="qcard" id="qcard">
+        <p class="qcard__eyebrow">单选题</p>
+        <h2 class="qcard__question" id="questionText"></h2>
+        <div class="options" id="options" role="radiogroup" aria-labelledby="questionText"></div>
+        <div class="notice notice--error" id="submitError" role="alert" hidden>
+          <svg class="od-icon notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 8v5" />
+            <path d="M12 16.5v.01" />
+          </svg>
+          <div class="notice__body">
+            <p class="notice__title">提交没有成功</p>
+            <p class="notice__text">你的答案还在，请稍后重试。</p>
+          </div>
+        </div>
+        <div class="qcard__actions">
+          <button class="btn btn--primary" id="nextBtn" type="button" disabled>
+            <span id="nextLabel">下一题</span>
+            <span class="btn__spinner" aria-hidden="true"></span>
+            <svg class="od-icon btn__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 12h15" />
+              <path d="m13 6 6 6-6 6" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <p class="sr-only" id="srLive" aria-live="polite"></p>
+  <script src="./question.js"></script>
+</body>
+
+</html>
