@@ -1,0 +1,18 @@
+@media (max-width: 767px) {
+  .report-heading {
+    display: block;
+  }
+
+  .report-heading .button {
+    width: 100%;
+    margin-top: 14px;
+  }
+
+  .report-heading h1 {
+    font-size: 27px;
+  }
+
+  .report-heading > div > p:last-child {
+    font-size: 14px;
+  }
+}
