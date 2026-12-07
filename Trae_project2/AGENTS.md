@@ -15,6 +15,8 @@
 | `docs/答辩雷达-技术设计文档.md` | 技术栈、架构、数据契约、AI 治理、测试和部署 |
 | `docs/答辩雷达-OpenDesign UI设计文档.md` | Evidence Desk 视觉方向、页面规格、响应式和无障碍 |
 | `docs/TRAE全国大学生创造力大赛参赛分析.md` | 参赛目标、交付材料和过程留档要求 |
+| `docs/答辩雷达-P0核心闭环.bpmn` | P0 目标业务流、异常恢复、两轮同基准和实现状态说明 |
+| `docs/项目进度台账.md` | 当前真实完成度、验证证据、风险和下一项开发的接手清单 |
 
 ### 1.2 产品身份
 
@@ -97,18 +99,18 @@
 
 | 层 | 技术 | 状态 |
 |---|---|---|
-| UI | React 19 | 已安装 |
-| 语言 | TypeScript strict + `noUncheckedIndexedAccess` | 已配置 |
-| 构建 | Vite 7 | 已配置 |
-| 路由 | React Router 6 | 已安装 |
+| UI | React 19.3.1 | 已安装；当前为 UI 原型 |
+| 语言 | TypeScript 5.9.3，strict + `noUncheckedIndexedAccess` | 已配置 |
+| 构建 | Vite 7.3.8 | 已安装并配置 |
+| 路由 | React Router 7.18.7（声明式模式） | 当前使用；安全审计已清零 |
 | 会话状态 | React 状态 + localStorage | 当前实现；Zustand 未安装 |
-| 请求状态 | 原生 `fetch` 计划；TanStack Query 未安装 | 待接入 |
-| 运行时校验 | Zod 未安装 | 待接入 |
+| 请求状态 | 尚未接入 AI 请求；TanStack Query 未安装 | 待接入 |
+| 运行时校验 | Zod 4.6.7 | 已安装；当前用于 shared 契约，尚未覆盖所有 localStorage 读取 |
 | 本地持久化 | localStorage | 当前实现；Dexie/IndexedDB 未安装 |
 | 样式 | 复用 OpenDesign `design.css` + 少量 `app.css` | 当前实现；Tailwind 未安装 |
 | 可访问原语 | 原生 HTML + React | Radix Primitives 未安装 |
 | 图表 | 内联 SVG | Recharts 未安装 |
-| 单元测试 | Vitest 未安装 | 待建立 |
+| 单元测试 | Vitest 5.1.2 + `@vitest/coverage-v8` 5.1.2 | 已建立；当前覆盖 shared 领域逻辑 |
 | 组件测试 | React Testing Library 未安装 | 待建立 |
 | 请求 Mock | MSW 未安装 | 待建立 |
 | E2E | Playwright 未安装 | 测试套件待建立 |
@@ -116,7 +118,7 @@
 | 格式化 | Prettier 未安装 | 待建立 |
 | 包管理 | npm | 已使用 |
 
-**脚手架状态：已建立 React + TypeScript + Vite UI 原型。** 当前已创建 `package.json`、`src/`、`vite.config.ts`、`tsconfig*.json` 和 `index.html`；`api/`、`shared/`、`server/`、`tests/` 仍未创建。当前 UI 原型不包含真实 AI 调用、Zod 契约或确定性评分引擎；不得把当前实现描述为已完成 P0 后端。
+**脚手架状态：已建立 React + TypeScript + Vite UI 原型和可信基线领域底座。** 当前已创建 `src/`、`shared/contracts/`、`shared/scoring/`、`shared/session/`、`shared/baseline/`、`shared/text/`、`server/validation/` 和 `tests/unit/`；`api/` 与 Serverless BFF 仍未创建。当前 UI 原型没有接入真实 AI、共享评分或状态迁移；不得把当前实现描述为已完成 P0 后端。
 
 ### 4.2 架构
 
@@ -141,16 +143,24 @@ src/pages/            # 首页、模拟答辩、报告、对比、数据反馈�
 src/components/       # 布局、导航、帮助弹层、确认弹层、分段控件
 src/lib/              # localStorage 与导出工具
 src/styles/           # OpenDesign 样式与少量响应式补充
+shared/contracts/     # API、领域、LLM Zod 契约与会话事件
+shared/scoring/       # 纯函数评分、严重度与二轮对比
+shared/session/       # 不可变会话状态迁移与失败重试
+shared/baseline/      # 稳定序列化与 Web Crypto SHA-256
+shared/text/          # 引用比较文本归一化
+server/validation/    # 材料与评分项引用真实性校验
+tests/unit/           # 契约、评分、状态机、引用与基线哈希单测
 ```
 
 计划中但尚未创建：
 
 ```text
 api/                  # 同源 Serverless 接口
-shared/contracts/     # API、领域、LLM 契约
-shared/scoring/       # 纯函数评分与对比
-server/               # Provider、提示词、校验、安全、HTTP
-tests/                # unit、integration、e2e
+server/llm/           # Provider、提示词与修复调用
+server/security/      # 限流与脱敏
+server/http/          # 响应与请求 ID
+tests/integration/    # API 集成测试
+tests/e2e/            # Playwright 端到端测试
 public/examples/      # 版本化示例数据
 ```
 
@@ -374,15 +384,20 @@ draft
 - 移动导航、帮助弹层、加载、失败、空对比、全跳过报告和占位题状态。
 - 本地 localStorage 导出、反馈、自报修改、单条删除和全部清除。
 - 8 题原型流程；第 3 题有完整题干与证据链，其余题目为占位。
+- `shared/contracts/` 中的领域、API、LLM Zod 契约，以及独立 `SessionDraft` 和可空基线。
+- `shared/scoring/` 中的确定性评分、严重度和二轮比较纯函数。
+- `shared/session/` 中的完整状态迁移、失败重试和基线覆盖保护；生成与二轮开始会复算哈希。
+- `shared/baseline/` 中的稳定 SHA-256，以及 `server/validation/` 中的材料和评分项引用校验。
+- 73 项 Vitest 单元测试；当前语句覆盖率 98.22%、分支 96.72%、行 99.19%、函数 100%，阈值不低于 95%。
 
 ### 12.2 仍未存在
 
 - 真实 AI 接口和同源 Serverless BFF。
-- Zod 契约、确定性评分引擎、真实报告计算。
+- 共享契约、评分、状态机、哈希和引用校验尚未接入 UI、会话持久化或真实报告流程。
 - 完整真实题集。
-- 真实两轮持久化与二轮比较计算。
+- 真实两轮持久化与页面级二轮比较流程。
 - 生产部署和真实用户数据。
-- 自动化测试套件（Vitest、RTL、MSW、Playwright E2E）；当前只有临时本地验证脚本，未纳入仓库。
+- RTL、MSW、API 集成测试和 Playwright E2E。
 - `/about` 支持页。
 - OpenDesign 组件展示页对应的正式 `/components` 路由。
 
@@ -393,7 +408,7 @@ draft
 - 首页的“生成失败—重试—原型状态”是演示流程，不会生成真实题目。
 - 导出、反馈、自报修改、单条删除和全部清除是真实 localStorage 操作。
 - 当前 React UI 不向任何模型发送数据。
-- 当前使用 localStorage，不是 Dexie/IndexedDB；未引入 Tailwind、Zustand、TanStack Query、Zod、Radix、Recharts。
+- 当前使用 localStorage，不是 Dexie/IndexedDB；已引入 Zod 和 Vitest，未引入 Tailwind、Zustand、TanStack Query、Radix、Recharts。
 
 ## 13. 可执行命令
 
@@ -407,12 +422,13 @@ draft
 | TypeScript 检查 | `npm run typecheck`（`tsc -b`） | 可用 |
 | 预览构建 | `npm run preview` | 可用 |
 | Lint | `npm run lint` | 尚未定义 |
-| 单元测试 | `npm run test` | 尚未定义；Vitest 未安装 |
+| 单元测试 | `npm run test` | 可用 |
+| 单测覆盖率 | `npm run test:coverage` | 可用；评分、状态机、哈希、文本和引用模块总阈值 95% |
 | E2E | `npm run test:e2e` | 尚未定义；Playwright 测试套件未建立 |
 | 格式化 | `npm run format` | 尚未定义；Prettier 未安装 |
 | Serverless 本地开发 | 按部署平台补充 | 尚未建立 |
 
-当前临时验证脚本只用于本地检查，不属于正式测试命令。
+当前自动化测试覆盖 shared 领域逻辑和 server/validation 纯函数；API 集成测试和 E2E 尚未建立。
 
 规则：使用任何命令前先检查实际 `package.json`；不存在就明确说明，不得编造。
 
@@ -448,7 +464,7 @@ draft
 - 正式后端反馈契约；当前本地反馈使用 `defenseloop-feedback-list` 和 `defenseloop-selfreport-list` 两个 localStorage 键。
 - `/about` 是否保留为 P0 支持页；PRD 列为 P0，用户本轮 P0 清单未提。
 - 部署平台、Serverless 最大执行时间和国内访问方案。
-- Lint、格式化和正式测试脚本的真实名称；当前只有 `typecheck` 和 `build`。
+- Lint 和格式化脚本尚未建立；当前已有 `typecheck`、`build`、`test` 和 `test:coverage`。
 - 当前 UI 复用 OpenDesign `design.css` 而非 Tailwind；是否长期保留该方案待确认。
 - OpenDesign 组件页是否转化为正式 `/components` 路由。
 - `PracticeSettings.maxFollowUpsPerSession` 字段名与“每轮最多 3 次”的语义不完全一致；实现按每轮执行，建议改名为 `maxFollowUpsPerRound`。
@@ -456,11 +472,14 @@ draft
 - 综合分内部精度不一致：PRD 写保留两位小数用于对比，技术设计写最多四位小数；计算与对比必须使用同一精度。
 - 高风险缺口定义不完全一致：PRD 包含“关键论证链条无法成立”，技术设计只给出“关键证据 missing”的确定性映射；P0 以确定性映射为准，更宽定义待确认。
 - 难度设置是否在 P0 UI 暴露未统一：PRD 将“问题难度切换”列为 P1，技术设计 P0 数据模型含 `difficulty`；建议 P0 固定 `standard`，字段保留。
+- 技术设计的 `RoundReport` 未包含 `questionSetHash`、`scoringVersion`、`promptVersion`，无法让比较函数独立校验两轮版本；当前共享契约补充这三项，待技术设计统一。
+- 技术设计的 `computeRoundMetrics` 签名未传入有效练习时长；当前实现将 `effectiveDurationSeconds` 作为第五个参数，待技术设计统一。
+- 技术设计的 `SessionRecord` 要求 draft 阶段也存在完整 baseline，会诱导伪造空题集；当前实现新增 `SessionDraft`、令 `baseline` 可空，并采用异步纯函数 `transition` 复算生成与二轮基线哈希，待技术设计统一。
 
 ### 15.2 文末记录
 
 - 创建日期：2026-12-07。
-- 最后更新：2026-12-07，React UI 脚手架与六个产品页面实现完成后。
+- 最后更新：2026-12-08，新增 P0 核心闭环 BPMN 与项目进度台账后。
 - 依据文档：`docs/PRODUCT.md`、`docs/答辩雷达-产品需求文档.md`、`docs/答辩雷达-技术设计文档.md`、`docs/答辩雷达-OpenDesign UI设计文档.md`、`docs/TRAE全国大学生创造力大赛参赛分析.md`、OpenDesign `HANDOFF.md`（外部设计项目）。
 - 最后更新规则：脚手架建立、技术栈变化、评分公式变化、P0 范围变化、OpenDesign 原型状态变化时，必须更新第 4、12、13 节并重新核对待确认项。
 - 未完成事项：见 15.1。

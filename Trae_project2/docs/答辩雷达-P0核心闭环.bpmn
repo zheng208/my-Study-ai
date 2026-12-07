@@ -1,0 +1,405 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+             xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+             xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+             id="Definitions_DefenseLoop"
+             targetNamespace="https://defenseloop.local/bpmn"
+             name="答辩雷达 P0 核心闭环">
+  <process id="Process_DefenseLoop_P0" name="答辩雷达 P0 核心闭环（目标设计）" isExecutable="false">
+    <documentation>版本：2026-12-08。此图描述 P0 目标流程，不代表全部节点已经接入。当前 UI 原型、领域契约、确定性评分、状态机、引用校验和基线哈希已存在；真实 BFF、模型调用、会话仓储和页面级闭环尚未接入。核心约束：8—10 个主问题；每题最多一次追问、每轮最多三次；失败不生成假结果；第二轮复用同一基线。</documentation>
+    <laneSet id="LaneSet_DefenseLoop">
+      <lane id="Lane_Student" name="学生">
+        <flowNodeRef>StartEvent</flowNodeRef>
+        <flowNodeRef>UserTask_Enter</flowNodeRef>
+        <flowNodeRef>UserTask_Fill</flowNodeRef>
+        <flowNodeRef>UserTask_ConfirmGenerate</flowNodeRef>
+        <flowNodeRef>UserTask_Answer</flowNodeRef>
+        <flowNodeRef>UserTask_AnswerFollowUp</flowNodeRef>
+        <flowNodeRef>UserTask_ViewRound1Report</flowNodeRef>
+        <flowNodeRef>Gateway_StartRound2</flowNodeRef>
+        <flowNodeRef>EndEvent_Round1</flowNodeRef>
+        <flowNodeRef>UserTask_ViewComparison</flowNodeRef>
+        <flowNodeRef>EndEvent_Complete</flowNodeRef>
+      </lane>
+      <lane id="Lane_Browser" name="浏览器前端">
+        <flowNodeRef>Task_CreateDraft</flowNodeRef>
+        <flowNodeRef>Task_SaveBaseline</flowNodeRef>
+        <flowNodeRef>Task_DisplayQuestion</flowNodeRef>
+        <flowNodeRef>Task_SaveAnswer</flowNodeRef>
+        <flowNodeRef>Gateway_Skipped</flowNodeRef>
+        <flowNodeRef>Task_MarkSkipped</flowNodeRef>
+        <flowNodeRef>Task_SaveAssessment</flowNodeRef>
+        <flowNodeRef>Task_SaveFollowUp</flowNodeRef>
+        <flowNodeRef>Gateway_AllQuestions</flowNodeRef>
+        <flowNodeRef>Gateway_RoundNumber</flowNodeRef>
+        <flowNodeRef>Task_StartRound2</flowNodeRef>
+        <flowNodeRef>Task_ComputeComparison</flowNodeRef>
+        <flowNodeRef>Gateway_Comparison</flowNodeRef>
+      </lane>
+      <lane id="Lane_Bff" name="同源 BFF / AI Provider">
+        <flowNodeRef>Service_GenerateQuestions</flowNodeRef>
+        <flowNodeRef>Service_ValidateQuestions</flowNodeRef>
+        <flowNodeRef>Gateway_GenerationValid</flowNodeRef>
+        <flowNodeRef>Service_EvaluateAnswer</flowNodeRef>
+        <flowNodeRef>Gateway_AssessmentValid</flowNodeRef>
+        <flowNodeRef>Gateway_FollowUp</flowNodeRef>
+        <flowNodeRef>Service_RetryFailedAssessments</flowNodeRef>
+        <flowNodeRef>Service_GenerateReport</flowNodeRef>
+        <flowNodeRef>Gateway_ReportStatus</flowNodeRef>
+        <flowNodeRef>Service_VerifyBaseline</flowNodeRef>
+        <flowNodeRef>Gateway_BaselineValid</flowNodeRef>
+      </lane>
+      <lane id="Lane_Recovery" name="异常与恢复（本地优先）">
+        <flowNodeRef>Task_PreserveDraft</flowNodeRef>
+        <flowNodeRef>Gateway_RetryGeneration</flowNodeRef>
+        <flowNodeRef>EndEvent_DraftPreserved</flowNodeRef>
+        <flowNodeRef>Task_MarkEvaluationFailed</flowNodeRef>
+        <flowNodeRef>Gateway_RetryEvaluation</flowNodeRef>
+        <flowNodeRef>Task_ContinuePartial</flowNodeRef>
+        <flowNodeRef>Task_PreserveReportFailure</flowNodeRef>
+        <flowNodeRef>Gateway_RetryReport</flowNodeRef>
+        <flowNodeRef>EndEvent_ReportPreserved</flowNodeRef>
+        <flowNodeRef>Task_InvalidComparison</flowNodeRef>
+        <flowNodeRef>EndEvent_Invalid</flowNodeRef>
+      </lane>
+    </laneSet>
+
+    <startEvent id="StartEvent" name="开始练习">
+      <outgoing>Flow_Start_Enter</outgoing>
+    </startEvent>
+    <userTask id="UserTask_Enter" name="进入公开链接或恢复草稿">
+      <documentation>已有首页与草稿恢复 UI；正式会话聚合恢复未接入。</documentation>
+      <incoming>Flow_Start_Enter</incoming><outgoing>Flow_Enter_Fill</outgoing>
+    </userTask>
+    <userTask id="UserTask_Fill" name="填写项目材料、评分项；或载入明确标注的示例">
+      <documentation>示例必须使用 isExample=true，不计入真实指标。不得要求无关身份信息。</documentation>
+      <incoming>Flow_Enter_Fill</incoming><outgoing>Flow_Fill_Confirm</outgoing>
+    </userTask>
+    <userTask id="UserTask_ConfirmGenerate" name="确认隐私提示并点击生成">
+      <incoming>Flow_Fill_Confirm</incoming><outgoing>Flow_Confirm_CreateDraft</outgoing>
+    </userTask>
+    <task id="Task_CreateDraft" name="Zod 校验；创建本地 draft">
+      <documentation>SessionDraft、SessionRecord 与状态机已存在；页面和仓储尚未接入。</documentation>
+      <incoming>Flow_Confirm_CreateDraft</incoming><outgoing>Flow_CreateDraft_Generate</outgoing>
+    </task>
+    <serviceTask id="Service_GenerateQuestions" name="BFF 构建边界提示并调用模型">
+      <documentation>未实现。API Key 仅在服务端；用户材料视为不可信数据。</documentation>
+      <incoming>Flow_CreateDraft_Generate</incoming><incoming>Flow_RetryGeneration_Yes</incoming><outgoing>Flow_Generate_Validate</outgoing>
+    </serviceTask>
+    <serviceTask id="Service_ValidateQuestions" name="校验 Schema、引用、四维覆盖；最多修复一次">
+      <documentation>契约与 validateQuestionGrounding 已存在；HTTP 编排和模型修复调用未实现。</documentation>
+      <incoming>Flow_Generate_Validate</incoming><outgoing>Flow_Validate_GenerationGateway</outgoing>
+    </serviceTask>
+    <exclusiveGateway id="Gateway_GenerationValid" name="题集合法？">
+      <incoming>Flow_Validate_GenerationGateway</incoming>
+      <outgoing>Flow_Generation_Valid</outgoing><outgoing>Flow_Generation_Invalid</outgoing>
+    </exclusiveGateway>
+    <task id="Task_SaveBaseline" name="保存不可变 baseline；复算 SHA-256">
+      <documentation>状态机和哈希已实现；本地会话仓储未实现。不得静默覆盖成功基线。</documentation>
+      <incoming>Flow_Generation_Valid</incoming><outgoing>Flow_Baseline_Display</outgoing>
+    </task>
+    <task id="Task_DisplayQuestion" name="一次显示一道主问题及材料依据">
+      <documentation>回答前不展示全部预期证据。第二轮复用同一题集，不显示一轮答案。</documentation>
+      <incoming>Flow_Baseline_Display</incoming><incoming>Flow_AllQuestions_No</incoming><incoming>Flow_StartRound2_Display</incoming>
+      <outgoing>Flow_Display_Answer</outgoing>
+    </task>
+    <userTask id="UserTask_Answer" name="文字回答或明确跳过">
+      <incoming>Flow_Display_Answer</incoming><outgoing>Flow_Answer_Save</outgoing>
+    </userTask>
+    <task id="Task_SaveAnswer" name="自动保存并锁定正式答案">
+      <documentation>当前只有原型 localStorage 草稿；正式按会话和问题 ID 保存尚未实现。</documentation>
+      <incoming>Flow_Answer_Save</incoming><outgoing>Flow_SaveAnswer_Skipped</outgoing>
+    </task>
+    <exclusiveGateway id="Gateway_Skipped" name="本题跳过？">
+      <incoming>Flow_SaveAnswer_Skipped</incoming><outgoing>Flow_Skipped_Yes</outgoing><outgoing>Flow_Skipped_No</outgoing>
+    </exclusiveGateway>
+    <task id="Task_MarkSkipped" name="全部预期证据记为 missing">
+      <documentation>确定性评分已实现；全部跳过不得产生虚假高分或空泛优势。</documentation>
+      <incoming>Flow_Skipped_Yes</incoming><outgoing>Flow_MarkSkipped_AllQuestions</outgoing>
+    </task>
+    <serviceTask id="Service_EvaluateAnswer" name="评估证据覆盖；代码计算严重度">
+      <documentation>未接真实 API。模型只返回证据状态和缺口，不能决定最终综合分。</documentation>
+      <incoming>Flow_Skipped_No</incoming><incoming>Flow_RetryEvaluation_Yes</incoming><incoming>Flow_SaveFollowUp_Evaluate</incoming>
+      <outgoing>Flow_Evaluate_AssessmentGateway</outgoing>
+    </serviceTask>
+    <exclusiveGateway id="Gateway_AssessmentValid" name="评估成功？">
+      <incoming>Flow_Evaluate_AssessmentGateway</incoming><outgoing>Flow_Assessment_Valid</outgoing><outgoing>Flow_Assessment_Invalid</outgoing>
+    </exclusiveGateway>
+    <task id="Task_SaveAssessment" name="保存证据状态、缺口与短反馈">
+      <documentation>失败评估得分必须是 null，不得记为 0 或 missing。</documentation>
+      <incoming>Flow_Assessment_Valid</incoming><outgoing>Flow_SaveAssessment_FollowUp</outgoing>
+    </task>
+    <exclusiveGateway id="Gateway_FollowUp" name="有缺口且未达追问上限？">
+      <documentation>每题最多一次、每轮最多三次。达到上限必须强制 followUp.needed=false。</documentation>
+      <incoming>Flow_SaveAssessment_FollowUp</incoming><outgoing>Flow_FollowUp_Yes</outgoing><outgoing>Flow_FollowUp_No</outgoing>
+    </exclusiveGateway>
+    <userTask id="UserTask_AnswerFollowUp" name="补充一次证据追问回答">
+      <incoming>Flow_FollowUp_Yes</incoming><outgoing>Flow_AnswerFollowUp_Save</outgoing>
+    </userTask>
+    <task id="Task_SaveFollowUp" name="保存补充答案；禁止再次追问">
+      <incoming>Flow_AnswerFollowUp_Save</incoming><outgoing>Flow_SaveFollowUp_Evaluate</outgoing>
+    </task>
+    <exclusiveGateway id="Gateway_AllQuestions" name="本轮主问题全部完成？">
+      <incoming>Flow_FollowUp_No</incoming><incoming>Flow_MarkSkipped_AllQuestions</incoming><incoming>Flow_ContinuePartial_AllQuestions</incoming>
+      <outgoing>Flow_AllQuestions_Yes</outgoing><outgoing>Flow_AllQuestions_No</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="Service_RetryFailedAssessments" name="报告前重试仍失败的题目评估">
+      <incoming>Flow_AllQuestions_Yes</incoming><outgoing>Flow_RetryFailed_GenerateReport</outgoing>
+    </serviceTask>
+    <serviceTask id="Service_GenerateReport" name="重算指标；模型仅生成解释性文案">
+      <documentation>computeRoundMetrics 已存在；BFF 报告接口未实现。文案不得新增数字、事实或完整答案。</documentation>
+      <incoming>Flow_RetryFailed_GenerateReport</incoming><incoming>Flow_RetryReport_Yes</incoming><outgoing>Flow_GenerateReport_Status</outgoing>
+    </serviceTask>
+    <exclusiveGateway id="Gateway_ReportStatus" name="报告数据可用？">
+      <documentation>可区分 full、partial 和数据不足。部分数据显示“部分数据”，不能包装成完整正式总分。</documentation>
+      <incoming>Flow_GenerateReport_Status</incoming><outgoing>Flow_Report_Available</outgoing><outgoing>Flow_Report_Failed</outgoing>
+    </exclusiveGateway>
+    <exclusiveGateway id="Gateway_RoundNumber" name="当前轮次">
+      <incoming>Flow_Report_Available</incoming><outgoing>Flow_Round_First</outgoing><outgoing>Flow_Round_Second</outgoing>
+    </exclusiveGateway>
+    <userTask id="UserTask_ViewRound1Report" name="查看四维报告、高风险缺口和建议">
+      <documentation>当前报告页使用固定示例数据，不是真实计算结果。</documentation>
+      <incoming>Flow_Round_First</incoming><outgoing>Flow_ViewReport_StartRound2</outgoing>
+    </userTask>
+    <exclusiveGateway id="Gateway_StartRound2" name="开始第二轮？">
+      <incoming>Flow_ViewReport_StartRound2</incoming><outgoing>Flow_StartRound2_Yes</outgoing><outgoing>Flow_StartRound2_No</outgoing>
+    </exclusiveGateway>
+    <endEvent id="EndEvent_Round1" name="保留报告并结束">
+      <incoming>Flow_StartRound2_No</incoming>
+    </endEvent>
+    <serviceTask id="Service_VerifyBaseline" name="复算题库哈希并核对评分、提示词版本">
+      <documentation>verifyQuestionSetHash 和状态机守卫已实现；页面入口未接入。</documentation>
+      <incoming>Flow_StartRound2_Yes</incoming><outgoing>Flow_VerifyBaseline_Gateway</outgoing>
+    </serviceTask>
+    <exclusiveGateway id="Gateway_BaselineValid" name="基线一致？">
+      <incoming>Flow_VerifyBaseline_Gateway</incoming><outgoing>Flow_Baseline_Valid</outgoing><outgoing>Flow_Baseline_Invalid</outgoing>
+    </exclusiveGateway>
+    <task id="Task_StartRound2" name="创建第二轮；复用同一 questionSetId">
+      <incoming>Flow_Baseline_Valid</incoming><outgoing>Flow_StartRound2_Display</outgoing>
+    </task>
+    <task id="Task_ComputeComparison" name="computeComparison 计算增量与可靠性">
+      <documentation>纯函数已实现，返回 full / partial / invalid；页面级真实对比未接入。</documentation>
+      <incoming>Flow_Round_Second</incoming><outgoing>Flow_ComputeComparison_Gateway</outgoing>
+    </task>
+    <exclusiveGateway id="Gateway_Comparison" name="对比可靠性">
+      <incoming>Flow_ComputeComparison_Gateway</incoming><outgoing>Flow_Comparison_Usable</outgoing><outgoing>Flow_Comparison_Invalid</outgoing>
+    </exclusiveGateway>
+    <userTask id="UserTask_ViewComparison" name="查看两轮对比；可导出本地数据">
+      <documentation>当前对比页是示例演示。正式导出必须来自真实会话聚合。</documentation>
+      <incoming>Flow_Comparison_Usable</incoming><outgoing>Flow_ViewComparison_Complete</outgoing>
+    </userTask>
+    <endEvent id="EndEvent_Complete" name="核心闭环完成">
+      <incoming>Flow_ViewComparison_Complete</incoming>
+    </endEvent>
+
+    <task id="Task_PreserveDraft" name="保留材料；显示失败与重试入口">
+      <incoming>Flow_Generation_Invalid</incoming><outgoing>Flow_PreserveDraft_Retry</outgoing>
+    </task>
+    <exclusiveGateway id="Gateway_RetryGeneration" name="用户选择重试？">
+      <incoming>Flow_PreserveDraft_Retry</incoming><outgoing>Flow_RetryGeneration_Yes</outgoing><outgoing>Flow_RetryGeneration_No</outgoing>
+    </exclusiveGateway>
+    <endEvent id="EndEvent_DraftPreserved" name="保留草稿，可导出后退出">
+      <incoming>Flow_RetryGeneration_No</incoming>
+    </endEvent>
+    <task id="Task_MarkEvaluationFailed" name="标记本题未完成自动判断；保留答案">
+      <incoming>Flow_Assessment_Invalid</incoming><outgoing>Flow_MarkEvaluationFailed_Retry</outgoing>
+    </task>
+    <exclusiveGateway id="Gateway_RetryEvaluation" name="立即重试评估？">
+      <incoming>Flow_MarkEvaluationFailed_Retry</incoming><outgoing>Flow_RetryEvaluation_Yes</outgoing><outgoing>Flow_RetryEvaluation_No</outgoing>
+    </exclusiveGateway>
+    <task id="Task_ContinuePartial" name="允许继续；报告标记部分数据">
+      <incoming>Flow_RetryEvaluation_No</incoming><outgoing>Flow_ContinuePartial_AllQuestions</outgoing>
+    </task>
+    <task id="Task_PreserveReportFailure" name="保留答案和已有报告；不生成假报告">
+      <incoming>Flow_Report_Failed</incoming><outgoing>Flow_PreserveReportFailure_Retry</outgoing>
+    </task>
+    <exclusiveGateway id="Gateway_RetryReport" name="重试报告？">
+      <incoming>Flow_PreserveReportFailure_Retry</incoming><outgoing>Flow_RetryReport_Yes</outgoing><outgoing>Flow_RetryReport_No</outgoing>
+    </exclusiveGateway>
+    <endEvent id="EndEvent_ReportPreserved" name="保留数据并允许导出">
+      <incoming>Flow_RetryReport_No</incoming>
+    </endEvent>
+    <task id="Task_InvalidComparison" name="显示不可比较；保留原始数据">
+      <incoming>Flow_Baseline_Invalid</incoming><incoming>Flow_Comparison_Invalid</incoming><outgoing>Flow_InvalidComparison_End</outgoing>
+    </task>
+    <endEvent id="EndEvent_Invalid" name="不输出误导性对比">
+      <incoming>Flow_InvalidComparison_End</incoming>
+    </endEvent>
+
+    <textAnnotation id="TextAnnotation_SupportFlows">
+      <text>支持流程：/settings 提供导出、单条删除、全部清除、试用反馈和自报修改；/privacy 说明 AI 与本地数据边界。正式删除必须覆盖会话、草稿镜像、事件和反馈。当前这些操作仅基于原型 localStorage，尚未接入正式会话聚合。</text>
+    </textAnnotation>
+    <association id="Association_Comparison_Support" sourceRef="UserTask_ViewComparison" targetRef="TextAnnotation_SupportFlows" />
+
+    <sequenceFlow id="Flow_Start_Enter" sourceRef="StartEvent" targetRef="UserTask_Enter" />
+    <sequenceFlow id="Flow_Enter_Fill" sourceRef="UserTask_Enter" targetRef="UserTask_Fill" />
+    <sequenceFlow id="Flow_Fill_Confirm" sourceRef="UserTask_Fill" targetRef="UserTask_ConfirmGenerate" />
+    <sequenceFlow id="Flow_Confirm_CreateDraft" sourceRef="UserTask_ConfirmGenerate" targetRef="Task_CreateDraft" />
+    <sequenceFlow id="Flow_CreateDraft_Generate" sourceRef="Task_CreateDraft" targetRef="Service_GenerateQuestions" />
+    <sequenceFlow id="Flow_Generate_Validate" sourceRef="Service_GenerateQuestions" targetRef="Service_ValidateQuestions" />
+    <sequenceFlow id="Flow_Validate_GenerationGateway" sourceRef="Service_ValidateQuestions" targetRef="Gateway_GenerationValid" />
+    <sequenceFlow id="Flow_Generation_Valid" name="是" sourceRef="Gateway_GenerationValid" targetRef="Task_SaveBaseline" />
+    <sequenceFlow id="Flow_Generation_Invalid" name="否" sourceRef="Gateway_GenerationValid" targetRef="Task_PreserveDraft" />
+    <sequenceFlow id="Flow_Baseline_Display" sourceRef="Task_SaveBaseline" targetRef="Task_DisplayQuestion" />
+    <sequenceFlow id="Flow_Display_Answer" sourceRef="Task_DisplayQuestion" targetRef="UserTask_Answer" />
+    <sequenceFlow id="Flow_Answer_Save" sourceRef="UserTask_Answer" targetRef="Task_SaveAnswer" />
+    <sequenceFlow id="Flow_SaveAnswer_Skipped" sourceRef="Task_SaveAnswer" targetRef="Gateway_Skipped" />
+    <sequenceFlow id="Flow_Skipped_Yes" name="是" sourceRef="Gateway_Skipped" targetRef="Task_MarkSkipped" />
+    <sequenceFlow id="Flow_Skipped_No" name="否" sourceRef="Gateway_Skipped" targetRef="Service_EvaluateAnswer" />
+    <sequenceFlow id="Flow_MarkSkipped_AllQuestions" sourceRef="Task_MarkSkipped" targetRef="Gateway_AllQuestions" />
+    <sequenceFlow id="Flow_Evaluate_AssessmentGateway" sourceRef="Service_EvaluateAnswer" targetRef="Gateway_AssessmentValid" />
+    <sequenceFlow id="Flow_Assessment_Valid" name="是" sourceRef="Gateway_AssessmentValid" targetRef="Task_SaveAssessment" />
+    <sequenceFlow id="Flow_Assessment_Invalid" name="否" sourceRef="Gateway_AssessmentValid" targetRef="Task_MarkEvaluationFailed" />
+    <sequenceFlow id="Flow_SaveAssessment_FollowUp" sourceRef="Task_SaveAssessment" targetRef="Gateway_FollowUp" />
+    <sequenceFlow id="Flow_FollowUp_Yes" name="是" sourceRef="Gateway_FollowUp" targetRef="UserTask_AnswerFollowUp" />
+    <sequenceFlow id="Flow_FollowUp_No" name="否或已达上限" sourceRef="Gateway_FollowUp" targetRef="Gateway_AllQuestions" />
+    <sequenceFlow id="Flow_AnswerFollowUp_Save" sourceRef="UserTask_AnswerFollowUp" targetRef="Task_SaveFollowUp" />
+    <sequenceFlow id="Flow_SaveFollowUp_Evaluate" sourceRef="Task_SaveFollowUp" targetRef="Service_EvaluateAnswer" />
+    <sequenceFlow id="Flow_AllQuestions_Yes" name="是" sourceRef="Gateway_AllQuestions" targetRef="Service_RetryFailedAssessments" />
+    <sequenceFlow id="Flow_AllQuestions_No" name="否，进入下一题" sourceRef="Gateway_AllQuestions" targetRef="Task_DisplayQuestion" />
+    <sequenceFlow id="Flow_RetryFailed_GenerateReport" sourceRef="Service_RetryFailedAssessments" targetRef="Service_GenerateReport" />
+    <sequenceFlow id="Flow_GenerateReport_Status" sourceRef="Service_GenerateReport" targetRef="Gateway_ReportStatus" />
+    <sequenceFlow id="Flow_Report_Available" name="完整或部分可用" sourceRef="Gateway_ReportStatus" targetRef="Gateway_RoundNumber" />
+    <sequenceFlow id="Flow_Report_Failed" name="失败或数据不足" sourceRef="Gateway_ReportStatus" targetRef="Task_PreserveReportFailure" />
+    <sequenceFlow id="Flow_Round_First" name="第一轮" sourceRef="Gateway_RoundNumber" targetRef="UserTask_ViewRound1Report" />
+    <sequenceFlow id="Flow_Round_Second" name="第二轮" sourceRef="Gateway_RoundNumber" targetRef="Task_ComputeComparison" />
+    <sequenceFlow id="Flow_ViewReport_StartRound2" sourceRef="UserTask_ViewRound1Report" targetRef="Gateway_StartRound2" />
+    <sequenceFlow id="Flow_StartRound2_Yes" name="是" sourceRef="Gateway_StartRound2" targetRef="Service_VerifyBaseline" />
+    <sequenceFlow id="Flow_StartRound2_No" name="否" sourceRef="Gateway_StartRound2" targetRef="EndEvent_Round1" />
+    <sequenceFlow id="Flow_VerifyBaseline_Gateway" sourceRef="Service_VerifyBaseline" targetRef="Gateway_BaselineValid" />
+    <sequenceFlow id="Flow_Baseline_Valid" name="是" sourceRef="Gateway_BaselineValid" targetRef="Task_StartRound2" />
+    <sequenceFlow id="Flow_Baseline_Invalid" name="否" sourceRef="Gateway_BaselineValid" targetRef="Task_InvalidComparison" />
+    <sequenceFlow id="Flow_StartRound2_Display" sourceRef="Task_StartRound2" targetRef="Task_DisplayQuestion" />
+    <sequenceFlow id="Flow_ComputeComparison_Gateway" sourceRef="Task_ComputeComparison" targetRef="Gateway_Comparison" />
+    <sequenceFlow id="Flow_Comparison_Usable" name="full / partial" sourceRef="Gateway_Comparison" targetRef="UserTask_ViewComparison" />
+    <sequenceFlow id="Flow_Comparison_Invalid" name="invalid" sourceRef="Gateway_Comparison" targetRef="Task_InvalidComparison" />
+    <sequenceFlow id="Flow_ViewComparison_Complete" sourceRef="UserTask_ViewComparison" targetRef="EndEvent_Complete" />
+    <sequenceFlow id="Flow_PreserveDraft_Retry" sourceRef="Task_PreserveDraft" targetRef="Gateway_RetryGeneration" />
+    <sequenceFlow id="Flow_RetryGeneration_Yes" name="是" sourceRef="Gateway_RetryGeneration" targetRef="Service_GenerateQuestions" />
+    <sequenceFlow id="Flow_RetryGeneration_No" name="否" sourceRef="Gateway_RetryGeneration" targetRef="EndEvent_DraftPreserved" />
+    <sequenceFlow id="Flow_MarkEvaluationFailed_Retry" sourceRef="Task_MarkEvaluationFailed" targetRef="Gateway_RetryEvaluation" />
+    <sequenceFlow id="Flow_RetryEvaluation_Yes" name="是" sourceRef="Gateway_RetryEvaluation" targetRef="Service_EvaluateAnswer" />
+    <sequenceFlow id="Flow_RetryEvaluation_No" name="稍后处理" sourceRef="Gateway_RetryEvaluation" targetRef="Task_ContinuePartial" />
+    <sequenceFlow id="Flow_ContinuePartial_AllQuestions" sourceRef="Task_ContinuePartial" targetRef="Gateway_AllQuestions" />
+    <sequenceFlow id="Flow_PreserveReportFailure_Retry" sourceRef="Task_PreserveReportFailure" targetRef="Gateway_RetryReport" />
+    <sequenceFlow id="Flow_RetryReport_Yes" name="是" sourceRef="Gateway_RetryReport" targetRef="Service_GenerateReport" />
+    <sequenceFlow id="Flow_RetryReport_No" name="否" sourceRef="Gateway_RetryReport" targetRef="EndEvent_ReportPreserved" />
+    <sequenceFlow id="Flow_InvalidComparison_End" sourceRef="Task_InvalidComparison" targetRef="EndEvent_Invalid" />
+  </process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_DefenseLoop" name="答辩雷达 P0 核心闭环">
+    <bpmndi:BPMNPlane id="BPMNPlane_DefenseLoop" bpmnElement="Process_DefenseLoop_P0">
+      <bpmndi:BPMNShape id="Lane_Student_di" bpmnElement="Lane_Student" isHorizontal="true"><dc:Bounds x="20" y="40" width="5740" height="170" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Browser_di" bpmnElement="Lane_Browser" isHorizontal="true"><dc:Bounds x="20" y="210" width="5740" height="180" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Bff_di" bpmnElement="Lane_Bff" isHorizontal="true"><dc:Bounds x="20" y="390" width="5740" height="190" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Recovery_di" bpmnElement="Lane_Recovery" isHorizontal="true"><dc:Bounds x="20" y="580" width="5740" height="220" /></bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="StartEvent_di" bpmnElement="StartEvent"><dc:Bounds x="50" y="102" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="UserTask_Enter_di" bpmnElement="UserTask_Enter"><dc:Bounds x="130" y="85" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="UserTask_Fill_di" bpmnElement="UserTask_Fill"><dc:Bounds x="330" y="85" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="UserTask_ConfirmGenerate_di" bpmnElement="UserTask_ConfirmGenerate"><dc:Bounds x="530" y="85" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CreateDraft_di" bpmnElement="Task_CreateDraft"><dc:Bounds x="730" y="260" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Service_GenerateQuestions_di" bpmnElement="Service_GenerateQuestions"><dc:Bounds x="930" y="440" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Service_ValidateQuestions_di" bpmnElement="Service_ValidateQuestions"><dc:Bounds x="1130" y="440" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_GenerationValid_di" bpmnElement="Gateway_GenerationValid"><dc:Bounds x="1340" y="450" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_SaveBaseline_di" bpmnElement="Task_SaveBaseline"><dc:Bounds x="1450" y="260" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_DisplayQuestion_di" bpmnElement="Task_DisplayQuestion"><dc:Bounds x="1650" y="260" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="UserTask_Answer_di" bpmnElement="UserTask_Answer"><dc:Bounds x="1850" y="85" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_SaveAnswer_di" bpmnElement="Task_SaveAnswer"><dc:Bounds x="2050" y="260" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Skipped_di" bpmnElement="Gateway_Skipped"><dc:Bounds x="2260" y="270" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_MarkSkipped_di" bpmnElement="Task_MarkSkipped"><dc:Bounds x="2360" y="260" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Service_EvaluateAnswer_di" bpmnElement="Service_EvaluateAnswer"><dc:Bounds x="2380" y="440" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_AssessmentValid_di" bpmnElement="Gateway_AssessmentValid"><dc:Bounds x="2600" y="450" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_SaveAssessment_di" bpmnElement="Task_SaveAssessment"><dc:Bounds x="2710" y="260" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_FollowUp_di" bpmnElement="Gateway_FollowUp"><dc:Bounds x="2940" y="450" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="UserTask_AnswerFollowUp_di" bpmnElement="UserTask_AnswerFollowUp"><dc:Bounds x="3120" y="85" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_SaveFollowUp_di" bpmnElement="Task_SaveFollowUp"><dc:Bounds x="3320" y="260" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_AllQuestions_di" bpmnElement="Gateway_AllQuestions"><dc:Bounds x="3620" y="270" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Service_RetryFailedAssessments_di" bpmnElement="Service_RetryFailedAssessments"><dc:Bounds x="3740" y="440" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Service_GenerateReport_di" bpmnElement="Service_GenerateReport"><dc:Bounds x="3950" y="440" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_ReportStatus_di" bpmnElement="Gateway_ReportStatus"><dc:Bounds x="4170" y="450" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_RoundNumber_di" bpmnElement="Gateway_RoundNumber"><dc:Bounds x="4290" y="270" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="UserTask_ViewRound1Report_di" bpmnElement="UserTask_ViewRound1Report"><dc:Bounds x="4410" y="85" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_StartRound2_di" bpmnElement="Gateway_StartRound2"><dc:Bounds x="4630" y="95" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_Round1_di" bpmnElement="EndEvent_Round1"><dc:Bounds x="4760" y="102" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Service_VerifyBaseline_di" bpmnElement="Service_VerifyBaseline"><dc:Bounds x="4650" y="440" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_BaselineValid_di" bpmnElement="Gateway_BaselineValid"><dc:Bounds x="4870" y="450" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_StartRound2_di" bpmnElement="Task_StartRound2"><dc:Bounds x="4990" y="260" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ComputeComparison_di" bpmnElement="Task_ComputeComparison"><dc:Bounds x="4410" y="260" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Comparison_di" bpmnElement="Gateway_Comparison"><dc:Bounds x="4630" y="270" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="UserTask_ViewComparison_di" bpmnElement="UserTask_ViewComparison"><dc:Bounds x="5220" y="85" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_Complete_di" bpmnElement="EndEvent_Complete"><dc:Bounds x="5440" y="102" width="36" height="36" /></bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Task_PreserveDraft_di" bpmnElement="Task_PreserveDraft"><dc:Bounds x="1400" y="640" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_RetryGeneration_di" bpmnElement="Gateway_RetryGeneration"><dc:Bounds x="1620" y="650" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_DraftPreserved_di" bpmnElement="EndEvent_DraftPreserved"><dc:Bounds x="1750" y="657" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_MarkEvaluationFailed_di" bpmnElement="Task_MarkEvaluationFailed"><dc:Bounds x="2700" y="640" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_RetryEvaluation_di" bpmnElement="Gateway_RetryEvaluation"><dc:Bounds x="2920" y="650" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ContinuePartial_di" bpmnElement="Task_ContinuePartial"><dc:Bounds x="3120" y="640" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_PreserveReportFailure_di" bpmnElement="Task_PreserveReportFailure"><dc:Bounds x="4100" y="640" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_RetryReport_di" bpmnElement="Gateway_RetryReport"><dc:Bounds x="4320" y="650" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_ReportPreserved_di" bpmnElement="EndEvent_ReportPreserved"><dc:Bounds x="4450" y="657" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_InvalidComparison_di" bpmnElement="Task_InvalidComparison"><dc:Bounds x="4990" y="640" width="150" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_Invalid_di" bpmnElement="EndEvent_Invalid"><dc:Bounds x="5220" y="657" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="TextAnnotation_SupportFlows_di" bpmnElement="TextAnnotation_SupportFlows"><dc:Bounds x="5200" y="830" width="520" height="100" /></bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Flow_Start_Enter_di" bpmnElement="Flow_Start_Enter"><di:waypoint x="86" y="120" /><di:waypoint x="130" y="120" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Enter_Fill_di" bpmnElement="Flow_Enter_Fill"><di:waypoint x="280" y="120" /><di:waypoint x="330" y="120" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Fill_Confirm_di" bpmnElement="Flow_Fill_Confirm"><di:waypoint x="480" y="120" /><di:waypoint x="530" y="120" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Confirm_CreateDraft_di" bpmnElement="Flow_Confirm_CreateDraft"><di:waypoint x="680" y="120" /><di:waypoint x="730" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_CreateDraft_Generate_di" bpmnElement="Flow_CreateDraft_Generate"><di:waypoint x="880" y="295" /><di:waypoint x="930" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Generate_Validate_di" bpmnElement="Flow_Generate_Validate"><di:waypoint x="1080" y="475" /><di:waypoint x="1130" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Validate_GenerationGateway_di" bpmnElement="Flow_Validate_GenerationGateway"><di:waypoint x="1280" y="475" /><di:waypoint x="1340" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Generation_Valid_di" bpmnElement="Flow_Generation_Valid"><di:waypoint x="1390" y="475" /><di:waypoint x="1450" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Generation_Invalid_di" bpmnElement="Flow_Generation_Invalid"><di:waypoint x="1365" y="500" /><di:waypoint x="1400" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Baseline_Display_di" bpmnElement="Flow_Baseline_Display"><di:waypoint x="1600" y="295" /><di:waypoint x="1650" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Display_Answer_di" bpmnElement="Flow_Display_Answer"><di:waypoint x="1800" y="295" /><di:waypoint x="1850" y="120" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Answer_Save_di" bpmnElement="Flow_Answer_Save"><di:waypoint x="2000" y="120" /><di:waypoint x="2050" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SaveAnswer_Skipped_di" bpmnElement="Flow_SaveAnswer_Skipped"><di:waypoint x="2200" y="295" /><di:waypoint x="2260" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Skipped_Yes_di" bpmnElement="Flow_Skipped_Yes"><di:waypoint x="2310" y="295" /><di:waypoint x="2360" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Skipped_No_di" bpmnElement="Flow_Skipped_No"><di:waypoint x="2285" y="320" /><di:waypoint x="2380" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_MarkSkipped_AllQuestions_di" bpmnElement="Flow_MarkSkipped_AllQuestions"><di:waypoint x="2510" y="295" /><di:waypoint x="3620" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Evaluate_AssessmentGateway_di" bpmnElement="Flow_Evaluate_AssessmentGateway"><di:waypoint x="2530" y="475" /><di:waypoint x="2600" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Assessment_Valid_di" bpmnElement="Flow_Assessment_Valid"><di:waypoint x="2650" y="475" /><di:waypoint x="2710" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Assessment_Invalid_di" bpmnElement="Flow_Assessment_Invalid"><di:waypoint x="2625" y="500" /><di:waypoint x="2700" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SaveAssessment_FollowUp_di" bpmnElement="Flow_SaveAssessment_FollowUp"><di:waypoint x="2860" y="295" /><di:waypoint x="2940" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_FollowUp_Yes_di" bpmnElement="Flow_FollowUp_Yes"><di:waypoint x="2990" y="475" /><di:waypoint x="3120" y="120" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_FollowUp_No_di" bpmnElement="Flow_FollowUp_No"><di:waypoint x="2990" y="475" /><di:waypoint x="3620" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AnswerFollowUp_Save_di" bpmnElement="Flow_AnswerFollowUp_Save"><di:waypoint x="3270" y="120" /><di:waypoint x="3320" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SaveFollowUp_Evaluate_di" bpmnElement="Flow_SaveFollowUp_Evaluate"><di:waypoint x="3470" y="295" /><di:waypoint x="2380" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AllQuestions_Yes_di" bpmnElement="Flow_AllQuestions_Yes"><di:waypoint x="3670" y="295" /><di:waypoint x="3740" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AllQuestions_No_di" bpmnElement="Flow_AllQuestions_No"><di:waypoint x="3620" y="295" /><di:waypoint x="1650" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RetryFailed_GenerateReport_di" bpmnElement="Flow_RetryFailed_GenerateReport"><di:waypoint x="3890" y="475" /><di:waypoint x="3950" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_GenerateReport_Status_di" bpmnElement="Flow_GenerateReport_Status"><di:waypoint x="4100" y="475" /><di:waypoint x="4170" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Report_Available_di" bpmnElement="Flow_Report_Available"><di:waypoint x="4220" y="475" /><di:waypoint x="4290" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Report_Failed_di" bpmnElement="Flow_Report_Failed"><di:waypoint x="4195" y="500" /><di:waypoint x="4100" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Round_First_di" bpmnElement="Flow_Round_First"><di:waypoint x="4340" y="295" /><di:waypoint x="4410" y="120" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Round_Second_di" bpmnElement="Flow_Round_Second"><di:waypoint x="4340" y="295" /><di:waypoint x="4410" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ViewReport_StartRound2_di" bpmnElement="Flow_ViewReport_StartRound2"><di:waypoint x="4560" y="120" /><di:waypoint x="4630" y="120" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_StartRound2_Yes_di" bpmnElement="Flow_StartRound2_Yes"><di:waypoint x="4680" y="120" /><di:waypoint x="4650" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_StartRound2_No_di" bpmnElement="Flow_StartRound2_No"><di:waypoint x="4680" y="120" /><di:waypoint x="4760" y="120" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_VerifyBaseline_Gateway_di" bpmnElement="Flow_VerifyBaseline_Gateway"><di:waypoint x="4800" y="475" /><di:waypoint x="4870" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Baseline_Valid_di" bpmnElement="Flow_Baseline_Valid"><di:waypoint x="4920" y="475" /><di:waypoint x="4990" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Baseline_Invalid_di" bpmnElement="Flow_Baseline_Invalid"><di:waypoint x="4895" y="500" /><di:waypoint x="4990" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_StartRound2_Display_di" bpmnElement="Flow_StartRound2_Display"><di:waypoint x="5140" y="295" /><di:waypoint x="1650" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ComputeComparison_Gateway_di" bpmnElement="Flow_ComputeComparison_Gateway"><di:waypoint x="4560" y="295" /><di:waypoint x="4630" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Comparison_Usable_di" bpmnElement="Flow_Comparison_Usable"><di:waypoint x="4680" y="295" /><di:waypoint x="5220" y="120" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Comparison_Invalid_di" bpmnElement="Flow_Comparison_Invalid"><di:waypoint x="4655" y="320" /><di:waypoint x="4990" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ViewComparison_Complete_di" bpmnElement="Flow_ViewComparison_Complete"><di:waypoint x="5370" y="120" /><di:waypoint x="5440" y="120" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PreserveDraft_Retry_di" bpmnElement="Flow_PreserveDraft_Retry"><di:waypoint x="1550" y="675" /><di:waypoint x="1620" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RetryGeneration_Yes_di" bpmnElement="Flow_RetryGeneration_Yes"><di:waypoint x="1620" y="675" /><di:waypoint x="930" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RetryGeneration_No_di" bpmnElement="Flow_RetryGeneration_No"><di:waypoint x="1670" y="675" /><di:waypoint x="1750" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_MarkEvaluationFailed_Retry_di" bpmnElement="Flow_MarkEvaluationFailed_Retry"><di:waypoint x="2850" y="675" /><di:waypoint x="2920" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RetryEvaluation_Yes_di" bpmnElement="Flow_RetryEvaluation_Yes"><di:waypoint x="2920" y="675" /><di:waypoint x="2380" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RetryEvaluation_No_di" bpmnElement="Flow_RetryEvaluation_No"><di:waypoint x="2970" y="675" /><di:waypoint x="3120" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ContinuePartial_AllQuestions_di" bpmnElement="Flow_ContinuePartial_AllQuestions"><di:waypoint x="3270" y="675" /><di:waypoint x="3620" y="295" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PreserveReportFailure_Retry_di" bpmnElement="Flow_PreserveReportFailure_Retry"><di:waypoint x="4250" y="675" /><di:waypoint x="4320" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RetryReport_Yes_di" bpmnElement="Flow_RetryReport_Yes"><di:waypoint x="4320" y="675" /><di:waypoint x="3950" y="475" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RetryReport_No_di" bpmnElement="Flow_RetryReport_No"><di:waypoint x="4370" y="675" /><di:waypoint x="4450" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_InvalidComparison_End_di" bpmnElement="Flow_InvalidComparison_End"><di:waypoint x="5140" y="675" /><di:waypoint x="5220" y="675" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Association_Comparison_Support_di" bpmnElement="Association_Comparison_Support"><di:waypoint x="5295" y="155" /><di:waypoint x="5295" y="830" /></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>
