@@ -4,7 +4,11 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   test: {
-    include: ["tests/unit/**/*.test.ts"],
+    include: [
+      "tests/unit/**/*.test.ts",
+      "tests/integration/**/*.test.ts",
+      "tests/component/**/*.test.tsx",
+    ],
     coverage: {
       provider: "v8",
       include: [
@@ -13,8 +17,13 @@ export default defineConfig({
         "shared/baseline/**/*.ts",
         "shared/text/**/*.ts",
         "server/validation/**/*.ts",
+        "server/llm/**/*.ts",
+        "server/http/**/*.ts",
+        "server/security/**/*.ts",
+        "src/db/**/*.ts",
+        "src/services/**/*.ts",
       ],
-      exclude: ["shared/scoring/index.ts"],
+      exclude: ["shared/scoring/index.ts", "src/db/**/*.d.ts"],
       reporter: ["text"],
       thresholds: {
         statements: 95,

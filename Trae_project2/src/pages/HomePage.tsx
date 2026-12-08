@@ -1,8 +1,22 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import type {
+  Dimension,
+  ProjectSnapshot,
+  Question,
+  SessionDraft,
+  SessionRecord,
+} from "../../shared/contracts/domain";
 import { AppLayout } from "../components/AppLayout";
 import { Segmented } from "../components/Segmented";
+import { loadSessions } from "../db/session-repository";
 import { safeGet, safeSet } from "../lib/storage";
+import {
+  DEFAULT_RUBRIC,
+  buildProjectSnapshot,
+  buildSessionDraft,
+  startRealGeneration,
+} from "../services/generation";
 
 const example = {
   name: "课程小组协作看板",
@@ -41,21 +55,88 @@ function errorId(key: FieldKey) {
   return `${key}-error`;
 }
 
+const projectTypeLabels: Record<SessionRecord["draft"]["project"]["projectType"], string> = {
+  course: "课程设计",
+  competition: "竞赛项目",
+  graduation: "毕业答辩",
+  other: "其他",
+};
+
+const sessionStateLabels: Record<SessionRecord["state"], string> = {
+  draft: "材料草稿",
+  generating: "正在生成问题",
+  round1_practice: "第一轮答题中",
+  round1_assessing: "第一轮评估中",
+  round1_report_ready: "第一轮报告已生成",
+  round2_practice: "第二轮答题中",
+  round2_assessing: "第二轮评估中",
+  comparison_ready: "两轮对比已生成",
+  failed: "上次操作失败",
+};
+
+const dimensionLabels: Record<Dimension, string> = {
+  logic: "技术逻辑",
+  evidence: "证据充分度",
+  innovation: "创新表达",
+  risk: "风险应对",
+};
+
+const projectTypeValues: Record<string, ProjectSnapshot["projectType"]> = {
+  课程设计: "course",
+  竞赛项目: "competition",
+  毕业答辩: "graduation",
+  其他: "other",
+};
+
 export function HomePage() {
+  const navigate = useNavigate();
   const [fields, setFields] = useState<Fields>(emptyFields);
   const [projectType, setProjectType] = useState("课程设计");
   const [questionCount, setQuestionCount] = useState("8");
   const [difficulty, setDifficulty] = useState("标准");
   const [privacyChecked, setPrivacyChecked] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [draftState, setDraftState] = useState("交互原型");
+  const [draftState, setDraftState] = useState("本地草稿");
   const [notice, setNotice] = useState("");
+  const [resumable, setResumable] = useState<SessionRecord | null>(null);
+  const [resumeError, setResumeError] = useState("");
+  const [exampleLoaded, setExampleLoaded] = useState(false);
   const [generation, setGeneration] = useState<{
     visible: boolean;
     attempts: number;
     phase: "loading" | "error" | "done";
-  }>({ visible: false, attempts: 0, phase: "loading" });
-  const timerRef = useRef<number | null>(null);
+    message: string;
+    retryable: boolean;
+    questions: Question[];
+    isExample: boolean;
+    sessionId: string | null;
+  }>({
+    visible: false,
+    attempts: 0,
+    phase: "loading",
+    message: "",
+    retryable: false,
+    questions: [],
+    isExample: false,
+    sessionId: null,
+  });
+  const [retryTarget, setRetryTarget] = useState<{
+    signature: string;
+    session: SessionRecord;
+  } | null>(null);
+
+  const refreshResumable = () => {
+    const sessions = loadSessions();
+    if (!sessions.ok) {
+      setResumeError("本地练习记录读取失败；已有数据未被删除，请先导出后处理。");
+      return;
+    }
+    setResumeError("");
+    const latest = [...sessions.value]
+      .filter((session) => !session.isExample)
+      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
+    setResumable(latest ?? null);
+  };
 
   useEffect(() => {
     const restored: Fields = { ...emptyFields };
@@ -69,19 +150,15 @@ export function HomePage() {
     });
     setFields(restored);
     if (hasDraft) setDraftState("草稿已从此浏览器恢复");
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    };
+    refreshResumable();
   }, []);
 
   const updateField = (key: FieldKey, value: string) => {
     setFields((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: "" }));
+    setExampleLoaded(false);
     const saved = safeSet(`defenseloop-${key}`, value);
-    setDraftState(saved ? "草稿已保存到此浏览器" : "交互原型 · 当前未保存");
+    setDraftState(saved ? "草稿已保存到此浏览器" : "当前未保存");
   };
 
   const loadExample = () => {
@@ -95,13 +172,80 @@ export function HomePage() {
     };
     setFields(next);
     setErrors({});
+    setExampleLoaded(true);
     let saved = true;
     (Object.keys(next) as FieldKey[]).forEach((key) => {
       if (!safeSet(`defenseloop-${key}`, next[key])) saved = false;
     });
     setDraftState(saved ? "示例材料已保存到此浏览器" : "示例材料已载入 · 当前未保存");
-    setNotice("已载入固定示例演示数据；提交不会生成个性化问题。");
+    setNotice("已载入固定示例演示数据；用它生成的练习会标记为示例，不计入真实指标。");
     document.getElementById("project-name")?.focus();
+  };
+
+  const restoreSession = (session: SessionRecord) => {
+    const { project } = session.draft;
+    setFields({
+      "project-name": project.title,
+      "project-summary": project.summary,
+      "project-goal": project.goal,
+      "project-work": project.implementation,
+      contribution: project.personalContribution,
+      weakness: project.knownWeaknesses,
+    });
+    setProjectType(projectTypeLabels[project.projectType]);
+    setQuestionCount(String(session.draft.settings.questionCount));
+    setDifficulty(session.draft.settings.difficulty === "strict" ? "严格" : "标准");
+    setErrors({});
+    setExampleLoaded(false);
+    setDraftState("已从本地会话恢复材料草稿");
+    setNotice("已恢复本地练习草稿；没有生成新问题，也不会改动已有报告。");
+  };
+
+  const resumeRealSession = (session: SessionRecord) => {
+    if (!session.baseline) {
+      restoreSession(session);
+      return;
+    }
+    if (session.state === "comparison_ready") {
+      navigate(`/compare/${session.id}`);
+      return;
+    }
+    const pendingRound =
+      session.pendingOperation?.type === "generate-report"
+        ? session.pendingOperation.roundNo
+        : undefined;
+    if (session.state === "round2_practice" || (session.state === "failed" && pendingRound === 2)) {
+      navigate(`/practice/${session.id}?round=2`);
+      return;
+    }
+    if (session.state === "round2_assessing") {
+      navigate(`/report/${session.id}?round=2`);
+      return;
+    }
+    const latestReportRound = session.rounds
+      .filter((round) => round.report !== undefined)
+      .map((round) => round.roundNo)
+      .sort((left, right) => left - right)
+      .at(-1);
+    if (latestReportRound) {
+      navigate(`/report/${session.id}?round=${latestReportRound}`);
+      return;
+    }
+    navigate(`/practice/${session.id}`);
+  };
+
+  const resumeLabel = (session: SessionRecord): string => {
+    if (!session.baseline) return "继续编辑材料";
+    if (session.state === "comparison_ready") return "查看两轮对比";
+    const pendingRound =
+      session.pendingOperation?.type === "generate-report"
+        ? session.pendingOperation.roundNo
+        : undefined;
+    if (session.state === "round2_practice" || (session.state === "failed" && pendingRound === 2)) {
+      return "继续第二轮答题";
+    }
+    if (session.rounds.some((round) => round.report !== undefined)) return "查看最近一轮报告";
+    return "继续逐题作答";
   };
 
   const validate = () => {
@@ -128,31 +272,112 @@ export function HomePage() {
     return true;
   };
 
-  const runGeneration = () => {
+  const currentSignature = () =>
+    JSON.stringify({ fields, projectType, questionCount, difficulty });
+
+  const runGeneration = async (retrySession?: SessionRecord) => {
+    if (generation.visible && generation.phase === "loading") return;
     const attempts = generation.attempts + 1;
-    setGeneration({ visible: true, attempts, phase: "loading" });
+    const signature = currentSignature();
+    setGeneration((current) => ({
+      ...current,
+      visible: true,
+      attempts,
+      phase: "loading",
+      message: "正在根据项目材料和评分标准生成问题，通常需要数十秒。",
+      retryable: false,
+      sessionId: null,
+    }));
     setNotice("");
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(
-      () => {
-        setGeneration({ visible: true, attempts, phase: attempts === 1 ? "error" : "done" });
-      },
-      attempts === 1 ? 1100 : 800,
-    );
+
+    let draft: SessionDraft;
+    try {
+      draft = buildSessionDraft({
+        project: buildProjectSnapshot({
+          projectType: projectTypeValues[projectType] ?? "other",
+          title: fields["project-name"].trim(),
+          summary: fields["project-summary"].trim(),
+          goal: fields["project-goal"].trim(),
+          implementation: fields["project-work"].trim(),
+          personalContribution: fields.contribution.trim(),
+          knownWeaknesses: fields.weakness.trim(),
+        }),
+        questionCount: Number(questionCount) as 8 | 9 | 10,
+        difficulty: difficulty === "严格" ? "strict" : "standard",
+      });
+    } catch {
+      setGeneration((current) => ({
+        ...current,
+        visible: true,
+        attempts,
+        phase: "error",
+        message: "材料校验失败，请检查必填项后重试。你的材料草稿已保存在此浏览器。",
+        retryable: false,
+        questions: [],
+        sessionId: null,
+      }));
+      return;
+    }
+
+    const result = await startRealGeneration({
+      draft,
+      isExample: exampleLoaded,
+      retrySession,
+    });
+
+    if (result.ok) {
+      const questions = result.session.baseline?.questionSet.questions ?? [];
+      setRetryTarget(null);
+      setGeneration((current) => ({
+        ...current,
+        visible: true,
+        attempts,
+        phase: "done",
+        message: `已生成 ${questions.length} 个材料锚定问题，并保存了同一基准的题集与哈希。`,
+        retryable: false,
+        questions,
+        isExample: result.session.isExample,
+        sessionId: result.session.id,
+      }));
+      setNotice(
+        result.session.isExample
+          ? "本次练习标记为示例会话，不计入真实指标。"
+          : "题库已保存到此浏览器；刷新后可从“继续上次练习”恢复。",
+      );
+      refreshResumable();
+      return;
+    }
+
+    setRetryTarget(result.session ? { signature, session: result.session } : null);
+    setGeneration((current) => ({
+      ...current,
+      visible: true,
+      attempts,
+      phase: "error",
+      message: `${result.message} 你的材料草稿已保存在此浏览器。`,
+      retryable: result.retryable,
+      questions: [],
+      sessionId: null,
+    }));
+    refreshResumable();
+  };
+
+  const retryGeneration = () => {
+    const reusable =
+      retryTarget &&
+      retryTarget.signature === currentSignature() &&
+      retryTarget.session.state === "failed"
+        ? retryTarget.session
+        : undefined;
+    void runGeneration(reusable);
   };
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (generation.visible && generation.phase === "loading") return;
     if (!validate()) return;
-    runGeneration();
+    void runGeneration();
   };
-
-  const generationStatus =
-    generation.phase === "loading"
-      ? "正在根据项目材料和评分标准组织问题。（原型演示状态：随后会显示一次请求失败与重试，不会生成任何题目。）"
-      : generation.phase === "error"
-        ? "生成失败（原型演示状态）：问题生成接口尚未接入，本轮没有生成任何题目。"
-        : "当前为交互原型，问题生成尚未接入。重试不会产生真实题目；可载入示例项目体验固定示例题。";
 
   return (
     <AppLayout action={{ kind: "help" }}>
@@ -329,30 +554,18 @@ export function HomePage() {
               </div>
               <details className="rubric-details">
                 <summary>
-                  查看预设评分项 <span>7 项 · 当前已选</span>
+                  查看预设评分项 <span>{DEFAULT_RUBRIC.criteria.length} 项 · 当前已选</span>
                 </summary>
                 <ul className="rubric-list">
-                  <li>
-                    问题是否来自真实课程协作场景 <span>技术逻辑 · 10%</span>
-                  </li>
-                  <li>
-                    是否说明目标用户和当前替代方式 <span>证据充分度 · 15%</span>
-                  </li>
-                  <li>
-                    方案是否合理并可运行 <span>技术逻辑 · 20%</span>
-                  </li>
-                  <li>
-                    核心流程是否完整可用 <span>技术逻辑 · 15%</span>
-                  </li>
-                  <li>
-                    测试、数据或用户反馈是否支持结果 <span>证据充分度 · 25%</span>
-                  </li>
-                  <li>
-                    是否说清与普通待办工具的差异 <span>创新表达 · 10%</span>
-                  </li>
-                  <li>
-                    是否识别限制、风险和改进方向 <span>风险应对 · 5%</span>
-                  </li>
+                  {DEFAULT_RUBRIC.criteria.map((criterion) => (
+                    <li key={criterion.id}>
+                      {criterion.label}{" "}
+                      <span>
+                        {dimensionLabels[criterion.dimension]} ·{" "}
+                        {Math.round(criterion.weight * 100)}%
+                      </span>
+                    </li>
+                  ))}
                 </ul>
               </details>
             </section>
@@ -439,11 +652,11 @@ export function HomePage() {
                   <p className="generation-title">
                     {generation.phase === "loading"
                       ? generation.attempts === 1
-                        ? "首次生成中"
+                        ? "正在生成问题"
                         : "正在重试"
                       : generation.phase === "error"
-                        ? "首次生成失败"
-                        : "原型状态"}
+                        ? "生成失败"
+                        : "问题已生成"}
                   </p>
                   {generation.phase === "loading" && (
                     <div className="generation-skeleton" aria-hidden="true">
@@ -456,14 +669,48 @@ export function HomePage() {
                   <p
                     className={`generation-status${generation.phase === "error" ? " is-error" : ""}${generation.phase === "done" ? " is-done" : ""}`}
                   >
-                    {generationStatus}
+                    {generation.message}
                   </p>
-                  {generation.phase === "error" && (
+                  {generation.phase === "done" && (
+                    <>
+                      {generation.isExample && (
+                        <p className="generated-question-note">示例演示数据 · 不计入真实指标</p>
+                      )}
+                      <ol className="generated-question-list">
+                        {generation.questions.map((question) => (
+                          <li key={question.id}>
+                            <strong>
+                              {question.order}. {question.text}
+                            </strong>
+                            <span className="generated-question-meta">
+                              {dimensionLabels[question.dimension]} · 依据：
+                              {question.grounding[0]?.sourceQuote ?? "材料原文"}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                      <div className="generation-actions">
+                        {generation.sessionId ? (
+                          <Link
+                            className="button button-primary button-small"
+                            to={`/practice/${generation.sessionId}`}
+                          >
+                            开始逐题作答 <span aria-hidden="true">→</span>
+                          </Link>
+                        ) : (
+                          <p className="generated-question-note">
+                            题集与基线已保存；刷新后可从“继续上次练习”恢复。
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  )}
+                  {generation.phase === "error" && generation.retryable && (
                     <div className="generation-actions">
                       <button
                         className="button button-secondary button-small generation-retry"
                         type="button"
-                        onClick={runGeneration}
+                        onClick={retryGeneration}
                       >
                         重试生成
                       </button>
@@ -480,10 +727,33 @@ export function HomePage() {
                 <h2>继续上次练习</h2>
                 <span className="text-label">本地记录</span>
               </div>
-              <p className="empty-copy">还没有练习记录。先用示例走一遍，再换成你的材料。</p>
-              <button className="button button-secondary button-small" type="button" disabled>
-                暂无可继续的练习
-              </button>
+              {resumable ? (
+                <>
+                  <p className="empty-copy">
+                    {resumable.name} · {sessionStateLabels[resumable.state]}
+                  </p>
+                  <button
+                    className="button button-secondary button-small"
+                    type="button"
+                    onClick={() => resumeRealSession(resumable)}
+                  >
+                    {resumeLabel(resumable)}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="empty-copy">
+                    {resumeError || "还没有练习记录。先用示例走一遍，再换成你的材料。"}
+                  </p>
+                  <button
+                    className="button button-secondary button-small"
+                    type="button"
+                    disabled
+                  >
+                    {resumeError ? "本地记录不可用" : "暂无可继续的练习"}
+                  </button>
+                </>
+              )}
             </section>
             <section className="example-block">
               <div className="side-block-head">

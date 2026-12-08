@@ -51,7 +51,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 [hidden] { display: none !important; }
 
 .topbar { height: 64px; padding: 0 max(32px, calc((100% - 1240px) / 2)); display: flex; align-items: center; gap: 52px; color: #fff; background: var(--primary-active); }
-.brand { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; white-space: nowrap; }
+.brand { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; text-decoration: none; white-space: nowrap; }
 .brand-mark { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .brand-mark circle { fill: currentColor; stroke: var(--primary-active); stroke-width: 1.5; }
 .brand-name { font-size: 16px; font-weight: 650; letter-spacing: .02em; }
@@ -63,7 +63,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .top-actions { display: flex; align-items: center; gap: 20px; white-space: nowrap; }
 .saved-mark { display: inline-flex; align-items: center; gap: 8px; color: rgba(255,255,255,.84); font-size: 12px; }
 .saved-mark i { width: 7px; height: 7px; border-radius: 50%; background: #A9D1B9; }
-.help-button { padding: 7px 0; border: 0; color: #fff; background: transparent; font-size: 13px; text-decoration: none; cursor: pointer; }
+.help-button { min-height: 44px; min-width: 44px; padding: 7px 0; border: 0; color: #fff; background: transparent; font-size: 13px; text-decoration: none; cursor: pointer; }
 .page-shell { width: min(1240px, calc(100% - 64px)); margin: 0 auto; }
 .home-shell { padding: 38px 0 56px; }
 .intro-row { display: flex; align-items: end; justify-content: space-between; gap: 32px; margin-bottom: 30px; }
@@ -95,7 +95,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .count { color: var(--ink-tertiary); font-size: 11px; font-weight: 400; }
 .segmented { display: inline-flex; align-items: stretch; padding: 3px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface-raised); }
 .project-types { width: fit-content; }
-.segment { min-height: 34px; padding: 0 16px; border: 0; border-radius: 5px; color: var(--ink-secondary); background: transparent; font-size: 12px; cursor: pointer; transition: background-color var(--duration-fast), color var(--duration-fast); }
+.segment { min-height: 44px; padding: 0 16px; border: 0; border-radius: 5px; color: var(--ink-secondary); background: transparent; font-size: 12px; cursor: pointer; transition: background-color var(--duration-fast), color var(--duration-fast); }
 .segment:hover { color: var(--primary-active); }
 .segment.selected { color: var(--primary-active); background: var(--primary-soft); font-weight: 650; }
 .text-input, .text-area { width: 100%; border: 1px solid var(--line-strong); border-radius: var(--radius-control); color: var(--ink); background: var(--surface-raised); }
@@ -270,7 +270,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .panel-heading h2 { font-size: 20px; }
   .form-section { padding: 18px 0; }
   .project-types { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
-  .segment { min-height: 44px; }
   .compact-segment .segment { min-height: 44px; }
   .field-columns { grid-template-columns: 1fr; gap: 0; }
   .rubric-line { grid-template-columns: 1fr 1fr; }
@@ -328,6 +327,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .generation-panel p:not(.generation-title) { margin: 0; color: var(--ink-secondary); font-size: 12px; line-height: 1.65; }
 .generation-status.is-error { color: #812D23; }
 .generation-actions { display: flex; justify-content: flex-end; gap: 14px; margin-top: 10px; }
+.generated-question-list { display: grid; gap: 8px; margin: 10px 0 0; padding-left: 18px; color: var(--ink); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+.generated-question-list li::marker { color: var(--ink-tertiary); }
+.generated-question-meta { display: block; color: var(--ink-tertiary); font-size: 11px; line-height: 1.6; }
+.generation-panel .generated-question-note { color: var(--ink-tertiary); font-size: 11px; line-height: 1.6; }
 .question-pending-state { margin-top: 18px; padding: 16px; border-left: 3px solid var(--line-strong); background: var(--surface-muted); }
 .question-pending-state p:not(.eyebrow) { margin: 8px 0 14px; color: var(--ink-secondary); font-size: 13px; line-height: 1.7; }
 .pending-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }

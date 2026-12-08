@@ -31,12 +31,13 @@ export function ConfirmDialog({
       ref={dialogRef}
       className="confirm-dialog"
       aria-labelledby="confirm-dialog-title"
+      aria-describedby="confirm-dialog-description"
       onClose={onCancel}
       onCancel={onCancel}
     >
       <div>
         <h2 id="confirm-dialog-title">{title}</h2>
-        <p>{description}</p>
+        <p id="confirm-dialog-description">{description}</p>
         <div className="dialog-actions">
           <button className="button button-secondary dialog-cancel" type="button" onClick={onCancel}>
             取消

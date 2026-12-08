@@ -11,6 +11,7 @@ import {
   roundMetricsSchema,
   roundNoSchema,
   rubricSnapshotSchema,
+  llmProviderMetaSchema,
 } from "./domain";
 import { llmFollowUpSchema, projectAnalysisSchema } from "./llm";
 
@@ -58,6 +59,7 @@ export const generateSessionResponseSchema = z.object({
   analysis: projectAnalysisSchema,
   questions: z.array(questionSchema).min(8).max(10),
   questionSetId: z.string().trim().min(1),
+  providerMeta: llmProviderMetaSchema,
   questionSetHash: z.string().regex(/^[a-f0-9]{64}$/),
   warnings: z.array(z.string()),
 });
@@ -120,6 +122,7 @@ export const healthResponseSchema = z.object({
 });
 
 export type ApiFailure = z.infer<typeof apiFailureSchema>;
+export type ApiSuccessMeta = z.infer<typeof apiSuccessMetaSchema>;
 export type GenerateSessionRequest = z.infer<typeof generateSessionRequestSchema>;
 export type GenerateSessionResponse = z.infer<typeof generateSessionResponseSchema>;
 export type EvaluateAnswerRequest = z.infer<typeof evaluateAnswerRequestSchema>;

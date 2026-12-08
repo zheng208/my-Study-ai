@@ -99,26 +99,28 @@
 
 | 层 | 技术 | 状态 |
 |---|---|---|
-| UI | React 19.3.1 | 已安装；当前为 UI 原型 |
+| UI | React 19.3.1 | 已安装；首页已接入真实生成，其余页面仍为原型 |
 | 语言 | TypeScript 5.9.3，strict + `noUncheckedIndexedAccess` | 已配置 |
 | 构建 | Vite 7.3.8 | 已安装并配置 |
 | 路由 | React Router 7.18.7（声明式模式） | 当前使用；安全审计已清零 |
 | 会话状态 | React 状态 + localStorage | 当前实现；Zustand 未安装 |
-| 请求状态 | 尚未接入 AI 请求；TanStack Query 未安装 | 待接入 |
-| 运行时校验 | Zod 4.6.7 | 已安装；当前用于 shared 契约，尚未覆盖所有 localStorage 读取 |
-| 本地持久化 | localStorage | 当前实现；Dexie/IndexedDB 未安装 |
+| 请求状态 | 同源 `fetch` 客户端（`src/services/api-client.ts`） | 首页生成已接入；TanStack Query 未安装 |
+| 运行时校验 | Zod 4.6.7 | 已安装；shared 契约、会话仓储、反馈/自报修改读取均已校验；首页材料草稿仍按独立字符串键保存 |
+| 本地持久化 | localStorage | 当前实现；正式会话聚合仓储与数据管理服务已建立；Dexie/IndexedDB 未安装 |
 | 样式 | 复用 OpenDesign `design.css` + 少量 `app.css` | 当前实现；Tailwind 未安装 |
 | 可访问原语 | 原生 HTML + React | Radix Primitives 未安装 |
 | 图表 | 内联 SVG | Recharts 未安装 |
-| 单元测试 | Vitest 5.1.2 + `@vitest/coverage-v8` 5.1.2 | 已建立；当前覆盖 shared 领域逻辑 |
-| 组件测试 | React Testing Library 未安装 | 待建立 |
-| 请求 Mock | MSW 未安装 | 待建立 |
-| E2E | Playwright 未安装 | 测试套件待建立 |
+| 单元测试 | Vitest 5.1.2 + `@vitest/coverage-v8` 5.1.2 | 已建立；覆盖 shared 领域逻辑、仓储、BFF 与前端流程 |
+| API 集成测试 | Vitest，`tests/integration/` | 已建立；生成→评估→报告三接口串联、部分失败与数据不足 |
+| 组件测试 | React Testing Library 16 + user-event + jest-dom + jsdom | 已建立；`tests/component/` 下 7 项组件测试 |
+| 请求 Mock | MSW 3（`msw/node`）与 Playwright 路由 mock | 已接入；组件测试用 MSW，E2E 用路由拦截 |
+| E2E | `@playwright/test` 1.65，本地 Chrome，网络路由 mock | 已建立；3 项主路径，不调用真实模型 |
 | 静态检查 | ESLint 未安装 | 待建立 |
 | 格式化 | Prettier 未安装 | 待建立 |
 | 包管理 | npm | 已使用 |
+| 生产 Node 适配层 | `node:http`（Node.js 20） | 新增 `server/production/node-server.ts`，由 `npm run build:server` 打包为自包含单文件 ESM，用于 Serverless 部署 |
 
-**脚手架状态：已建立 React + TypeScript + Vite UI 原型和可信基线领域底座。** 当前已创建 `src/`、`shared/contracts/`、`shared/scoring/`、`shared/session/`、`shared/baseline/`、`shared/text/`、`server/validation/` 和 `tests/unit/`；`api/` 与 Serverless BFF 仍未创建。当前 UI 原型没有接入真实 AI、共享评分或状态迁移；不得把当前实现描述为已完成 P0 后端。
+**脚手架状态：React UI、领域底座、会话仓储、问题生成、单题评估、第一轮报告、第二轮同基准练习与真实对比页已完成接入。** 已创建 `src/`、`src/services/`、`src/db/`、`shared/`、`server/`、`api/`、`tests/unit/`、`tests/integration/` 和 `tests/e2e/`。首页通过同源 `/api/generate-session` 生成问题并保存基线；答题页按 `sessionId` 读取真实题集，逐题保存并调用 `/api/evaluate-answer`；完成一轮后调用 `/api/generate-report` 生成确定性指标并进入报告页；第一轮报告可开始第二轮，两轮完成后在 `/compare/:sessionId` 展示同基准对比。公开部署已完成（Trae 内置部署，FunctionWeb/Node.js 20，公开链接见第 12 节）；真实用户验收和 Lint 仍未完成，不得把当前实现描述为已完成 P0 产品验收。API 集成测试与 Playwright E2E 已建立，但 E2E 只覆盖主路径，网络全部 mock，不代表真实模型验收。
 
 ### 4.2 架构
 
@@ -139,9 +141,11 @@
 已创建：
 
 ```text
-src/pages/            # 首页、模拟答辩、报告、对比、数据反馈、隐私
+src/pages/            # 首页、原型模拟答辩、真实答题、原型报告、真实报告、真实对比、数据反馈、隐私
 src/components/       # 布局、导航、帮助弹层、确认弹层、分段控件
 src/lib/              # localStorage 与导出工具
+src/db/               # 会话聚合仓储、草稿镜像与旧数据快照迁移
+src/services/         # 同源 API 客户端、真实生成/答题/评估/报告流程、数据管理服务
 src/styles/           # OpenDesign 样式与少量响应式补充
 shared/contracts/     # API、领域、LLM Zod 契约与会话事件
 shared/scoring/       # 纯函数评分、严重度与二轮对比
@@ -149,18 +153,22 @@ shared/session/       # 不可变会话状态迁移与失败重试
 shared/baseline/      # 稳定序列化与 Web Crypto SHA-256
 shared/text/          # 引用比较文本归一化
 server/validation/    # 材料与评分项引用真实性校验
-tests/unit/           # 契约、评分、状态机、引用与基线哈希单测
+server/llm/           # Provider、提示词、问题生成、单题评估、报告文案与修复
+server/http/          # Web 标准响应、请求 ID 与三个生成接口 handler
+server/security/      # 固定窗口限流与客户端桶键
+server/production/    # Node.js 20 生产入口：服务 dist 静态页并对接 /api handler，含结构化请求日志
+api/                  # 同源 Serverless 入口：generate-session、evaluate-answer、generate-report、health
+tests/unit/           # 契约、评分、状态机、引用、哈希、仓储、BFF 与前端流程单测
+tests/integration/    # API 集成：生成→评估→报告串联与失败分支
+tests/component/      # RTL + MSW 组件测试：首页、答题页、报告页
+tests/e2e/            # Playwright 主路径：示例材料、两轮闭环、生成失败
+playwright.config.ts  # E2E 配置：本地 Chrome、webServer、网络 mock
 ```
 
 计划中但尚未创建：
 
 ```text
-api/                  # 同源 Serverless 接口
-server/llm/           # Provider、提示词与修复调用
-server/security/      # 限流与脱敏
-server/http/          # 响应与请求 ID
-tests/integration/    # API 集成测试
-tests/e2e/            # Playwright 端到端测试
+server/security/redact.ts  # 脱敏日志模块
 public/examples/      # 版本化示例数据
 ```
 
@@ -379,7 +387,7 @@ draft
 ### 12.1 已存在
 
 - OpenDesign 高保真静态 HTML/CSS/JS 原型：首页、模拟答辩、追问、报告、对比、数据反馈、隐私、组件页和移动端画板。
-- 本仓库 React UI 原型：`/`、`/practice`、`/report`、`/compare`、`/settings`、`/privacy`。
+- 本仓库 React UI 原型：`/`、`/practice`、`/report`、`/compare`、`/settings`、`/privacy`；真实入口为 `/practice/:sessionId` 和 `/report/:sessionId`。
 - 复用 OpenDesign 的 Evidence Desk 样式；375、390、768、1024、1440 宽度已验证无横向滚动。
 - 移动导航、帮助弹层、加载、失败、空对比、全跳过报告和占位题状态。
 - 本地 localStorage 导出、反馈、自报修改、单条删除和全部清除。
@@ -388,26 +396,42 @@ draft
 - `shared/scoring/` 中的确定性评分、严重度和二轮比较纯函数。
 - `shared/session/` 中的完整状态迁移、失败重试和基线覆盖保护；生成与二轮开始会复算哈希。
 - `shared/baseline/` 中的稳定 SHA-256，以及 `server/validation/` 中的材料和评分项引用校验。
-- 73 项 Vitest 单元测试；当前语句覆盖率 98.22%、分支 96.72%、行 99.19%、函数 100%，阈值不低于 95%。
+- `src/db/` 中的 localStorage 会话聚合仓储、未提交回答镜像和旧 `defenseloop-*` 数据快照迁移；迁移不删除原值。
+- `server/llm/`、`server/http/`、`server/security/` 和 `api/` 中的问题生成 BFF：OpenAI 兼容 Provider、不可信材料边界提示、最多一次修复、引用/四维/题数/难度校验、SHA-256 复算、请求 ID、限流和错误映射。
+- `/api/evaluate-answer`：校验模型输出、补齐遗漏证据 ID（按 `missing`）、忽略不存在或重复证据 ID、丢弃非原文引用、按确定性规则重算严重度，并强制“每题最多一次、每轮最多三次”追问上限。
+- `/api/generate-report`：由 `shared/scoring` 计算四维分数、覆盖率、完整度和高风险缺口，模型只生成 `headline/strengths/priorityActions`；评估数据不足时返回 `REPORT_DATA_INSUFFICIENT`，不伪造报告。
+- 真实答题页 `/practice/:sessionId`：读取基线与题集、自动保存回答草稿、逐题评估、跳过按缺失处理、追问补充、失败保留回答并可重试；完成全部主问题后进入 `round1_assessing` 并请求报告。
+- 真实报告页 `/report/:sessionId`：读取本地 `RoundReport`，展示确定性指标、缺口、部分数据提示和模型解释文案；不展示假分数。
+- 第二轮同基准练习：第一轮报告完成后由 `START_ROUND_TWO` 创建第二轮，复用原题集、预期证据、四维权重、评分版本和提示词版本；任一守卫失败时明确拒绝。
+- 真实对比页 `/compare/:sessionId`：由 `computeComparison` 计算 `full/partial/invalid`、四维变化和综合变化；`invalid` 时不展示进步幅度。
+- `src/services/practice.ts`：答题保存、跳过、评估合并、完成本轮、报告失败重试、开始第二轮与本地持久化编排。
+- 首页“继续上次练习”读取真实会话摘要；有基线时直接进入答题或最近报告，生成失败时恢复材料草稿。
+- `src/services/data-management.ts`：读取真实会话摘要、单条会话删除（同时清理草稿镜像）、旧记录单条删除、真实/示例会话分开导出、全部清除并回读校验；反馈与自报修改使用 Zod Schema 校验，损坏时停止写入和导出，不静默覆盖。
+- `/settings` 与 `/privacy` 已接入上述数据管理服务；`/settings` 列出真实会话、状态、轮次、报告、更新时间与示例标记。
+- 首页“生成我的答辩问题”已接入同源 `/api/generate-session`：创建并保存草稿会话、执行状态迁移、成功后复算哈希并保存基线、失败保留失败会话与材料草稿；示例材料生成的会话标记为 `isExample`。
+- 284 项 Vitest 测试（含 4 项 API 集成、7 项 RTL/MSW 组件测试）；当前语句覆盖率 98.38%、分支 95.26%、行 99.66%、函数 99.21%，阈值不低于 95%。
+- 组件测试覆盖：首页空表单校验与真实请求发送、生成失败保留材料、生成成功展示入口；答题页提交后展示证据核对并写入本地、评估失败标记失败；报告页部分数据提示与完整数据无提示。
+- 组件测试发现并修复答题页阻断缺陷：`submitMain` 保存回答后调用评估仍使用旧 `session`，导致首次提交永远提示“找不到已保存的回答”；现改为使用刚保存的会话评估。
+- 3 项 Playwright E2E 主路径通过：示例材料载入、生成→两轮→对比闭环（网络全部 mock）、生成失败保留材料且不伪造题集。
+- E2E 发现并修复首页首次生成被 `generation.phase === "loading"` 初始守卫拦截的阻断缺陷；现在只有生成面板可见且处于 loading 时才阻止重复提交。
+- 2026-12-08 已对 `/settings` 与 `/privacy` 完成 375、390、768、1024、1440 宽度与 axe WCAG 2.1 AA 验收：无横向滚动、单一 `h1`、0 违规；键盘焦点环、移动菜单、确认对话框焦点返回通过。
+- 2026-12-08 完成首次公开部署：新增 Node.js 20 生产适配层，同源服务静态页与四个 `/api` 接口；通过 Trae 内置部署（FunctionWeb，runtime nodejs20，region cn，公开访问）发布为 `https://37oh0vlb2ukleg6m2nl.traesite.cn`；`/api/health` 返回 `modelConfigured:true`，并已用真实 DeepSeek 模型完成一次 8 题生成请求。
 
 ### 12.2 仍未存在
 
-- 真实 AI 接口和同源 Serverless BFF。
-- 共享契约、评分、状态机、哈希和引用校验尚未接入 UI、会话持久化或真实报告流程。
 - 完整真实题集。
-- 真实两轮持久化与页面级二轮比较流程。
-- 生产部署和真实用户数据。
-- RTL、MSW、API 集成测试和 Playwright E2E。
+- 真实用户数据与试用记录（公开部署已完成，见 12.1）。
 - `/about` 支持页。
 - OpenDesign 组件展示页对应的正式 `/components` 路由。
 
 ### 12.3 明确记录
 
-- React UI 中第 1、2、4—8 题仍是占位状态；第 3 题完整。
-- 报告、对比和数据页的分数是固定示例，不是真实计算结果。
-- 首页的“生成失败—重试—原型状态”是演示流程，不会生成真实题目。
-- 导出、反馈、自报修改、单条删除和全部清除是真实 localStorage 操作。
-- 当前 React UI 不向任何模型发送数据。
+- `/practice`、`/report` 和 `/compare` 仍保留固定原型内容；真实数据只在 `/practice/:sessionId`、`/report/:sessionId` 和 `/compare/:sessionId`。
+- `/settings` 列出真实会话；导出、反馈、自报修改、单条会话/记录删除和全部清除均是真实 localStorage 操作，失败时可见且不静默覆盖损坏数据。
+- 答题页评估失败会保存 `status: "failed"` 的评估记录，报告显示“部分数据”，不会把失败当作 0 分。
+- 报告指标由 BFF 的确定性代码计算；模型只提供解释文案，报告写入前仍由状态机校验哈希和版本。
+- 第二轮由 `START_ROUND_TWO` 守卫：第一轮报告必须存在、题集哈希必须复算通过、第二轮不能重复创建；对比页在 `invalid` 或 `partial` 时不会伪装完整进步。
+- 首页生成、评估和报告都通过同源接口；未配置模型或未部署 BFF 时会显示失败，并保留材料草稿、回答和可重试状态。
 - 当前使用 localStorage，不是 Dexie/IndexedDB；已引入 Zod 和 Vitest，未引入 Tailwind、Zustand、TanStack Query、Radix、Recharts。
 
 ## 13. 可执行命令
@@ -419,16 +443,19 @@ draft
 | 安装依赖 | `npm install` | 可用 |
 | 开发服务器 | `npm run dev` | 可用 |
 | 构建 | `npm run build`（`tsc -b && vite build`） | 可用 |
+| 生产服务端打包 | `npm run build:server`（`vite build --config vite.server.config.ts`） | 可用；输出 `dist-server/server.mjs` |
 | TypeScript 检查 | `npm run typecheck`（`tsc -b`） | 可用 |
 | 预览构建 | `npm run preview` | 可用 |
 | Lint | `npm run lint` | 尚未定义 |
-| 单元测试 | `npm run test` | 可用 |
-| 单测覆盖率 | `npm run test:coverage` | 可用；评分、状态机、哈希、文本和引用模块总阈值 95% |
-| E2E | `npm run test:e2e` | 尚未定义；Playwright 测试套件未建立 |
+| 单元测试 | `npm run test` | 可用；同时运行 unit、integration 与 component |
+| API 集成测试 | `npm run test:integration` | 可用；仅运行 `tests/integration/` |
+| 组件测试 | `npm run test:component` | 可用；仅运行 `tests/component/`，jsdom + RTL + MSW |
+| 单测覆盖率 | `npm run test:coverage` | 可用；shared、server/validation、server/llm、server/http、server/security、src/db 与 src/services 总阈值 95% |
+| E2E | `npm run test:e2e` | 可用；Playwright + 本地 Chrome + `webServer`，网络路由 mock |
 | 格式化 | `npm run format` | 尚未定义；Prettier 未安装 |
-| Serverless 本地开发 | 按部署平台补充 | 尚未建立 |
+| Serverless 本地开发 | 按部署平台补充 | 尚未建立；`api/` 使用 Web 标准 Request/Response 与 Edge runtime 声明 |
 
-当前自动化测试覆盖 shared 领域逻辑和 server/validation 纯函数；API 集成测试和 E2E 尚未建立。
+当前自动化测试覆盖 shared 领域逻辑、仓储、三个 BFF 接口、前端生成/答题/报告流程，以及生成→评估→报告三接口串联；RTL + MSW 组件测试覆盖首页、答题页和报告页的关键状态；E2E 覆盖示例材料、两轮闭环与生成失败主路径，全部 mock 网络，不调用真实模型。
 
 规则：使用任何命令前先检查实际 `package.json`；不存在就明确说明，不得编造。
 
@@ -463,8 +490,8 @@ draft
 - OpenDesign 项目是否纳入本仓库版本管理，以及后续设计变更如何同步到 React UI。
 - 正式后端反馈契约；当前本地反馈使用 `defenseloop-feedback-list` 和 `defenseloop-selfreport-list` 两个 localStorage 键。
 - `/about` 是否保留为 P0 支持页；PRD 列为 P0，用户本轮 P0 清单未提。
-- 部署平台、Serverless 最大执行时间和国内访问方案。
-- Lint 和格式化脚本尚未建立；当前已有 `typecheck`、`build`、`test` 和 `test:coverage`。
+- 部署平台已选定：Trae 内置部署（FunctionWeb，Node.js 20，region cn），公开链接 `https://37oh0vlb2ukleg6m2nl.traesite.cn`；生产入口为 `server/production/node-server.ts`。Serverless 最大执行时间、并发与长期国内访问方案仍待观察。
+- Lint 和格式化脚本尚未建立；当前已有 `typecheck`、`build`、`test`、`test:integration`、`test:component`、`test:coverage` 和 `test:e2e`。
 - 当前 UI 复用 OpenDesign `design.css` 而非 Tailwind；是否长期保留该方案待确认。
 - OpenDesign 组件页是否转化为正式 `/components` 路由。
 - `PracticeSettings.maxFollowUpsPerSession` 字段名与“每轮最多 3 次”的语义不完全一致；实现按每轮执行，建议改名为 `maxFollowUpsPerRound`。
@@ -479,7 +506,7 @@ draft
 ### 15.2 文末记录
 
 - 创建日期：2026-12-07。
-- 最后更新：2026-12-08，新增 P0 核心闭环 BPMN 与项目进度台账后。
+- 最后更新：2026-12-08，完成首次公开部署（Trae 内置部署，FunctionWeb/Node.js 20），新增 Node 生产适配层与结构化请求日志后。
 - 依据文档：`docs/PRODUCT.md`、`docs/答辩雷达-产品需求文档.md`、`docs/答辩雷达-技术设计文档.md`、`docs/答辩雷达-OpenDesign UI设计文档.md`、`docs/TRAE全国大学生创造力大赛参赛分析.md`、OpenDesign `HANDOFF.md`（外部设计项目）。
 - 最后更新规则：脚手架建立、技术栈变化、评分公式变化、P0 范围变化、OpenDesign 原型状态变化时，必须更新第 4、12、13 节并重新核对待确认项。
 - 未完成事项：见 15.1。

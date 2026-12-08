@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const DIMENSIONS = ["logic", "evidence", "innovation", "risk"] as const;
 export const SCORING_VERSION = "defense-loop-scoring-v1.0";
+export const PROMPT_VERSION = "defense-loop-prompt-v1.0";
 export const WEIGHT_TOLERANCE = 0.0001;
 
 export const dimensionSchema = z.enum(DIMENSIONS);
@@ -287,6 +288,7 @@ export const roundReportSchema = z.object({
   priorityActions: z.array(requiredTextSchema).max(3),
   gaps: z.array(gapRecordSchema),
   metrics: roundMetricsSchema,
+  warnings: z.array(requiredTextSchema).optional(),
   questionSetHash: z.string().regex(/^[a-f0-9]{64}$/),
   scoringVersion: requiredTextSchema,
   promptVersion: requiredTextSchema,

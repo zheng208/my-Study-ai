@@ -8,7 +8,7 @@
              targetNamespace="https://defenseloop.local/bpmn"
              name="答辩雷达 P0 核心闭环">
   <process id="Process_DefenseLoop_P0" name="答辩雷达 P0 核心闭环（目标设计）" isExecutable="false">
-    <documentation>版本：2026-12-08。此图描述 P0 目标流程，不代表全部节点已经接入。当前 UI 原型、领域契约、确定性评分、状态机、引用校验和基线哈希已存在；真实 BFF、模型调用、会话仓储和页面级闭环尚未接入。核心约束：8—10 个主问题；每题最多一次追问、每轮最多三次；失败不生成假结果；第二轮复用同一基线。</documentation>
+    <documentation>版本：2026-12-08。此图描述 P0 目标流程，不代表全部节点已经接入。当前 UI 原型、领域契约、确定性评分、状态机、引用校验、基线哈希、会话仓储和真实生成 BFF（api/generate-session.ts）已存在；首页生成入口、会话创建、答题恢复与评估/报告 BFF 尚未接入。核心约束：8—10 个主问题；每题最多一次追问、每轮最多三次；失败不生成假结果；第二轮复用同一基线。</documentation>
     <laneSet id="LaneSet_DefenseLoop">
       <lane id="Lane_Student" name="学生">
         <flowNodeRef>StartEvent</flowNodeRef>
@@ -85,11 +85,11 @@
       <incoming>Flow_Confirm_CreateDraft</incoming><outgoing>Flow_CreateDraft_Generate</outgoing>
     </task>
     <serviceTask id="Service_GenerateQuestions" name="BFF 构建边界提示并调用模型">
-      <documentation>未实现。API Key 仅在服务端；用户材料视为不可信数据。</documentation>
+      <documentation>已实现 api/generate-session.ts、server/llm/provider.ts 与 OpenAI 兼容 HTTP Provider；需配置 LLM_*。用户材料使用不可信边界标签，系统规则优先。</documentation>
       <incoming>Flow_CreateDraft_Generate</incoming><incoming>Flow_RetryGeneration_Yes</incoming><outgoing>Flow_Generate_Validate</outgoing>
     </serviceTask>
     <serviceTask id="Service_ValidateQuestions" name="校验 Schema、引用、四维覆盖；最多修复一次">
-      <documentation>契约与 validateQuestionGrounding 已存在；HTTP 编排和模型修复调用未实现。</documentation>
+      <documentation>已实现 server/llm/generate-question-set.ts：Zod 校验、材料/评分项引用校验、四维覆盖、题数与难度校验、一次修复和 SHA-256 复算；尚未接入首页会话创建。</documentation>
       <incoming>Flow_Generate_Validate</incoming><outgoing>Flow_Validate_GenerationGateway</outgoing>
     </serviceTask>
     <exclusiveGateway id="Gateway_GenerationValid" name="题集合法？">

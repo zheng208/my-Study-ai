@@ -72,7 +72,7 @@ export function AppLayout({ children, action = { kind: "help" } }: AppLayoutProp
   return (
     <>
       <header className="topbar">
-        <Link className="brand" to="/" aria-label="答辩雷达首页">
+        <Link className="brand" to="/" aria-label="答辩雷达 DEFENSE LOOP 首页">
           <BrandMark />
           <span className="brand-name">答辩雷达</span>
           <span className="brand-en">DEFENSE LOOP</span>
@@ -94,7 +94,7 @@ export function AppLayout({ children, action = { kind: "help" } }: AppLayoutProp
         </nav>
         <div className="top-actions">
           <span className="saved-mark">
-            <i />交互原型
+            <i />无需登录
           </span>
           {action.kind === "help" ? (
             <button className="help-button" type="button" aria-label="帮助" onClick={openHelp}>

@@ -1,73 +1,106 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppLayout } from "../components/AppLayout";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { SESSION_DRAFT_MIRROR_PREFIX } from "../db/session-repository";
+import { downloadJson, recordLabels, truncate } from "../lib/storage";
 import {
-  FEEDBACK_KEY,
-  SELF_REPORT_KEY,
-  clearAllLocalData,
-  downloadJson,
-  listRecords,
-  readList,
-  recordLabels,
-  safeRemove,
-  truncate,
-  type FeedbackEntry,
-  type SelfReportEntry,
-} from "../lib/storage";
+  buildDataExport,
+  clearAllData,
+  dataManagementErrorMessage,
+  deleteLocalRecord,
+  listLocalRecords,
+  listSummaries,
+  readFeedbackList,
+  readSelfReportList,
+  type LocalRecord,
+} from "../services/data-management";
+
+function recordLabel(key: string): string {
+  if (key.startsWith(SESSION_DRAFT_MIRROR_PREFIX)) return "未提交回答草稿";
+  return recordLabels[key] ?? key.replace("defenseloop-", "");
+}
 
 export function PrivacyPage() {
-  const [records, setRecords] = useState(() => listRecords());
-  const [feedbackList, setFeedbackList] = useState<FeedbackEntry[]>(() =>
-    readList<FeedbackEntry>(FEEDBACK_KEY),
-  );
-  const [selfReportList, setSelfReportList] = useState<SelfReportEntry[]>(() =>
-    readList<SelfReportEntry>(SELF_REPORT_KEY),
-  );
+  const [records, setRecords] = useState<LocalRecord[]>([]);
+  const [readError, setReadError] = useState("");
+  const [sessionCount, setSessionCount] = useState(0);
+  const [feedbackCount, setFeedbackCount] = useState(0);
+  const [selfReportCount, setSelfReportCount] = useState(0);
   const [status, setStatus] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const refresh = () => {
-    setRecords(listRecords());
-    setFeedbackList(readList<FeedbackEntry>(FEEDBACK_KEY));
-    setSelfReportList(readList<SelfReportEntry>(SELF_REPORT_KEY));
+    const recordResult = listLocalRecords();
+    if (recordResult.ok) {
+      setRecords(recordResult.value);
+      setReadError("");
+    } else {
+      setRecords([]);
+      setReadError(dataManagementErrorMessage(recordResult.errorCode));
+    }
+
+    const summaryResult = listSummaries();
+    setSessionCount(summaryResult.ok ? summaryResult.value.length : 0);
+
+    const feedbackResult = readFeedbackList();
+    setFeedbackCount(feedbackResult.ok ? feedbackResult.value.length : 0);
+
+    const selfReportResult = readSelfReportList();
+    setSelfReportCount(selfReportResult.ok ? selfReportResult.value.length : 0);
   };
 
+  useEffect(() => {
+    refresh();
+  }, []);
+
   const exportRecords = () => {
-    const total = records.length + feedbackList.length + selfReportList.length;
+    const exported = buildDataExport();
+    if (!exported.ok) {
+      setStatus(`导出失败：${dataManagementErrorMessage(exported.errorCode)}`);
+      return;
+    }
+
+    const payload = exported.value;
+    const otherCount = Object.keys(payload.otherLocalRecords).length;
+    const total =
+      payload.realSessions.length +
+      payload.exampleSessions.length +
+      otherCount +
+      payload.feedback.length +
+      payload.selfReport.length;
     if (!total) {
       setStatus("当前浏览器没有可导出的练习记录。");
       return;
     }
-    const ok = downloadJson(
-      {
-        product: "答辩雷达（交互原型）",
-        note: "导出内容仅来自当前浏览器；云端同步尚未接入。",
-        exportedAt: new Date().toISOString(),
-        records: Object.fromEntries(records),
-        feedback: feedbackList,
-        selfreport: selfReportList,
-      },
-      "答辩雷达隐私数据.json",
-    );
+
+    const ok = downloadJson(payload, "答辩雷达隐私数据.json");
     setStatus(
       ok
-        ? `已导出 ${total} 条本地记录（仅来自当前浏览器）。`
-        : "导出失败：当前预览环境不允许下载文件。",
+        ? `已导出 ${total} 项本地数据（仅来自当前浏览器）。`
+        : "导出失败：当前环境不允许下载文件；本地数据未被删除。",
     );
   };
 
   const deleteRecord = (key: string) => {
-    safeRemove(key);
+    const result = deleteLocalRecord(key);
+    if (!result.ok) {
+      setStatus(`删除失败：${dataManagementErrorMessage(result.errorCode)}`);
+      return;
+    }
     refresh();
     setStatus("已删除这条本地记录（仅本浏览器）。");
   };
 
   const clearAll = () => {
-    const count = clearAllLocalData();
-    refresh();
+    const result = clearAllData();
     setConfirmOpen(false);
-    setStatus(`已清除本浏览器的全部答辩雷达记录（共 ${count} 项）。`);
+    if (!result.ok) {
+      setStatus(`清除失败：${dataManagementErrorMessage(result.errorCode)}`);
+      return;
+    }
+    refresh();
+    setStatus(`已清除本浏览器的全部答辩雷达记录（共 ${result.value.cleared} 项）。`);
   };
 
   return (
@@ -76,7 +109,7 @@ export function PrivacyPage() {
         <div className="crumb">
           答辩雷达 <span>/</span> 隐私与数据
         </div>
-        <span className="status-tag status-example">原型交互 · 未接入真实数据</span>
+        <span className="status-tag status-review">本地数据 · 无需账号</span>
 
         <section className="report-heading">
           <div>
@@ -98,24 +131,31 @@ export function PrivacyPage() {
               <p>当前浏览器实际保存的答辩雷达记录：</p>
             </div>
           </div>
+          {readError ? (
+            <p className="field-error" role="alert">
+              {readError}
+            </p>
+          ) : null}
           <ul className="record-list" id="record-list">
             {records.length ? (
-              records.map(([key, value]) => (
-                <li key={key}>
-                  <span className="record-key">{recordLabels[key] ?? key.replace("defenseloop-", "")}</span>
+              records.map((record) => (
+                <li key={record.key}>
+                  <div>
+                    <span className="record-key">{recordLabel(record.key)}</span>
+                    {record.value ? (
+                      <span className="record-value" title={record.value}>
+                        {truncate(record.value)}
+                      </span>
+                    ) : null}
+                  </div>
                   <button
                     className="record-delete"
                     type="button"
-                    aria-label={`删除本地记录：${recordLabels[key] ?? key}`}
-                    onClick={() => deleteRecord(key)}
+                    aria-label={`删除本地记录：${recordLabel(record.key)}`}
+                    onClick={() => deleteRecord(record.key)}
                   >
                     单条删除
                   </button>
-                  {value && (
-                    <span className="record-value" title={value}>
-                      {truncate(value)}
-                    </span>
-                  )}
                 </li>
               ))
             ) : (
@@ -125,12 +165,10 @@ export function PrivacyPage() {
             )}
           </ul>
           <p className="data-lead">
-            另有 {feedbackList.length} 条试用反馈、{selfReportList.length} 条自报修改；可在
-            <Link to="/settings">数据与反馈页</Link>逐条查看和删除。
+            另有 {sessionCount} 个练习会话、{feedbackCount} 条试用反馈、{selfReportCount} 条自报修改；可在
+            <Link to="/settings">数据与反馈页</Link>查看和管理会话，或逐条删除反馈与自报修改。
           </p>
-          <p className="data-lead">
-            清除后，刷新页面或重新打开浏览器，这些记录不会被恢复。
-          </p>
+          <p className="data-lead">清除后，刷新页面或重新打开浏览器，这些记录不会被恢复。</p>
           <div className="data-actions">
             <button className="button button-secondary" type="button" onClick={exportRecords}>
               导出我的数据 <span aria-hidden="true">↓</span>
@@ -147,10 +185,14 @@ export function PrivacyPage() {
           </div>
           <div className="danger-zone">
             <p>
-              删除会清除当前浏览器中的答辩雷达记录：项目材料、回答、追问补充、反馈和自报修改。删除后无法恢复。
+              删除会清除当前浏览器中的答辩雷达记录：会话、未提交草稿、旧版本数据、反馈和自报修改。删除后无法恢复。
             </p>
             <div className="data-actions">
-              <button className="button-danger-solid button" type="button" onClick={() => setConfirmOpen(true)}>
+              <button
+                className="button-danger-solid button"
+                type="button"
+                onClick={() => setConfirmOpen(true)}
+              >
                 全部清除…
               </button>
             </div>
@@ -166,12 +208,15 @@ export function PrivacyPage() {
           </div>
           <ul className="privacy-list">
             <li>
-              <h3>本原型不发送任何数据</h3>
-              <p>当前是静态交互原型，不会把你的材料发送给任何模型或服务器。</p>
+              <h3>生成时会发送什么</h3>
+              <p>
+                点击生成问题、提交回答或生成报告时，相关材料与回答会发送到本应用的同源 Serverless
+                接口，再由接口调用模型；不会发送姓名、学校或证件等无关信息。
+              </p>
             </li>
             <li>
-              <h3>正式应用会如何发送</h3>
-              <p>正式接入 AI 后，材料将发送到同源 Serverless 接口，再由接口调用模型；模型密钥不会出现在前端。</p>
+              <h3>模型密钥不会出现在前端</h3>
+              <p>模型密钥只保存在服务端环境变量中，构建产物和浏览器存储都不包含密钥。</p>
             </li>
             <li>
               <h3>不会训练模型</h3>
@@ -217,7 +262,7 @@ export function PrivacyPage() {
         <ConfirmDialog
           open={confirmOpen}
           title="全部清除本地记录？"
-          description="将删除本浏览器保存的全部答辩雷达记录，删除后无法恢复。此操作只影响当前浏览器，不涉及任何服务器。"
+          description="将删除本浏览器保存的全部答辩雷达记录：会话、未提交草稿、旧版本数据、反馈和自报修改。删除后无法恢复。此操作只影响当前浏览器，不涉及任何服务器。"
           onCancel={() => setConfirmOpen(false)}
           onConfirm={clearAll}
         />
