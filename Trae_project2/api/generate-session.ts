@@ -14,6 +14,7 @@ export default createGenerateSessionHandler({
   limiter,
   scoringVersion: SCORING_VERSION,
   promptVersion: PROMPT_VERSION,
+  requestTimeoutMs: llmConfig?.timeoutMs,
 });
 
 export const config = { runtime: "edge", maxDuration: 60 };

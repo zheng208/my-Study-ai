@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -105,5 +105,44 @@ describe("首页组件（RTL + MSW）", () => {
     expect(startLink.getAttribute("href")).toMatch(/^\/practice\/session-/);
     expect(received?.project.title).toBe("课程小组协作看板");
     expect(received?.settings.questionCount).toBe(8);
+  });
+
+  it("上传 .md 文本文件后填入项目名称与简介，材料仍由用户确认后生成", async () => {
+    renderAt("/", "/", <HomePage />);
+    const input = document.getElementById("material-file") as HTMLInputElement;
+    const file = new File(
+      ["# 课程项目\n这是一个课程小组协作看板项目，帮助小组集中查看任务与截止时间。"],
+      "project.md",
+      { type: "text/markdown" },
+    );
+
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /项目名称/ })).toHaveValue("课程项目"),
+    );
+    expect(screen.getByRole("textbox", { name: /项目名称/ })).toHaveValue("课程项目");
+    expect(
+      (screen.getByRole("textbox", { name: /项目简介/ }) as HTMLTextAreaElement).value,
+    ).toContain("课程小组协作看板项目");
+    expect(
+      screen.getByText(/文件只在浏览器本地读取，不会上传原始文件/),
+    ).toBeInTheDocument();
+    // 上传只填入材料，不自动发起生成请求。
+    expect(screen.queryByText("正在生成问题")).toBeNull();
+    expect(screen.queryByText("问题已生成")).toBeNull();
+  });
+
+  it("不支持的文件类型给出明确提示，不伪造解析结果", async () => {
+    renderAt("/", "/", <HomePage />);
+    const input = document.getElementById("material-file") as HTMLInputElement;
+    const file = new File(["%PDF-1.7"], "答辩材料.pdf", { type: "application/pdf" });
+
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(
+      await screen.findByText(/目前只支持 .txt \/ .md 纯文本文件/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /项目名称/ })).toHaveValue("");
   });
 });

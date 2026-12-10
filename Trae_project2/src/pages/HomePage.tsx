@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type {
   Dimension,
@@ -38,6 +38,14 @@ const fieldKeys = [
   "contribution",
   "weakness",
 ] as const;
+
+const SUMMARY_MAX_LENGTH = 5000;
+const MATERIAL_FILE_MAX_BYTES = 500 * 1024;
+
+function titleFromText(text: string): string {
+  const firstLine = text.split("\n").find((line) => line.trim().length > 0) ?? "";
+  return firstLine.replace(/^[#>\-*\s]+/, "").trim().slice(0, 60);
+}
 
 type FieldKey = (typeof fieldKeys)[number];
 type Fields = Record<FieldKey, string>;
@@ -101,6 +109,9 @@ export function HomePage() {
   const [resumable, setResumable] = useState<SessionRecord | null>(null);
   const [resumeError, setResumeError] = useState("");
   const [exampleLoaded, setExampleLoaded] = useState(false);
+  const [uploadState, setUploadState] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [generation, setGeneration] = useState<{
     visible: boolean;
     attempts: number;
@@ -182,8 +193,69 @@ export function HomePage() {
     document.getElementById("project-name")?.focus();
   };
 
-  const restoreSession = (session: SessionRecord) => {
-    const { project } = session.draft;
+  const handleMaterialFile = async (file: File) => {
+    setUploadError("");
+    setUploadState("");
+    const lowerName = file.name.toLowerCase();
+    const isTextFile =
+      lowerName.endsWith(".txt") ||
+      lowerName.endsWith(".md") ||
+      file.type === "text/plain" ||
+      file.type === "text/markdown";
+    if (!isTextFile) {
+      setUploadError(
+        "目前只支持 .txt / .md 纯文本文件。PDF、DOCX 和图片请先复制文本，粘贴到“项目简介”。",
+      );
+      return;
+    }
+    if (file.size > MATERIAL_FILE_MAX_BYTES) {
+      setUploadError("文件超过 500 KB。请精简为纯文本后再试。");
+      return;
+    }
+
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      setUploadError("文件读取失败，请重试，或直接把文本粘贴到“项目简介”。");
+      return;
+    }
+
+    const normalized = text.replace(/\r\n?/g, "\n").trim();
+    const title = titleFromText(normalized);
+    const summary = normalized.slice(0, SUMMARY_MAX_LENGTH);
+    if (!title || summary.length < 30) {
+      setUploadError("文件内容过少（至少 30 个字符）。请补充项目材料后再试。");
+      return;
+    }
+
+    setFields((current) => ({
+      ...current,
+      "project-name": title,
+      "project-summary": summary,
+    }));
+    setErrors((current) => ({
+      ...current,
+      "project-name": "",
+      "project-summary": "",
+    }));
+    setExampleLoaded(false);
+    const saved =
+      safeSet("defenseloop-project-name", title) &&
+      safeSet("defenseloop-project-summary", summary);
+    setDraftState(saved ? "文件材料已保存到此浏览器" : "文件材料已填入 · 当前未保存");
+    setUploadState(
+      normalized.length > SUMMARY_MAX_LENGTH
+        ? `已读取 ${file.name}，项目简介保留前 ${SUMMARY_MAX_LENGTH} 字符。`
+        : `已读取 ${file.name}（${summary.length} 字符），已填入项目名称与简介。`,
+    );
+    setNotice(
+      "文件只在浏览器本地读取，不会上传原始文件。点击“生成我的答辩问题”后，AI 会基于这些材料生成问题。",
+    );
+    document.getElementById("project-name")?.focus();
+  };
+
+  const restoreSession = (session: SessionRecord) => {    const { project } = session.draft;
     setFields({
       "project-name": project.title,
       "project-summary": project.summary,
@@ -404,6 +476,43 @@ export function HomePage() {
               </div>
               <span className="draft-state" id="draft-state" aria-live="polite">
                 {draftState}
+              </span>
+            </div>
+
+            <div className="material-upload">
+              <div>
+                <p className="material-upload-title">从文本文件导入材料（可选）</p>
+                <p className="material-upload-hint" id="material-file-hint">
+                  支持 .txt / .md，浏览器在本地读取后填入项目名称与简介。PDF、DOCX 和图片暂不支持，请复制文本后粘贴。
+                </p>
+              </div>
+              <div className="material-upload-row">
+                <button
+                  className="button button-secondary button-small"
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  选择文本文件
+                </button>
+                <input
+                  ref={fileInputRef}
+                  className="file-input-hidden"
+                  id="material-file"
+                  type="file"
+                  accept=".txt,.md,text/plain,text/markdown"
+                  aria-describedby="material-file-hint material-file-error"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) void handleMaterialFile(file);
+                  }}
+                />
+                <span className="material-upload-state" aria-live="polite">
+                  {uploadState}
+                </span>
+              </div>
+              <span className="field-error" id="material-file-error">
+                {uploadError}
               </span>
             </div>
 
@@ -786,6 +895,7 @@ export function HomePage() {
             <p className="boundary-note" id="privacy">
               系统不会替你写标准答案，也不会把 AI 反馈当作老师评分。
               <Link to="/privacy">查看隐私与数据 →</Link>
+              <Link to="/about">了解产品与 AI 边界 →</Link>
             </p>
           </aside>
         </div>

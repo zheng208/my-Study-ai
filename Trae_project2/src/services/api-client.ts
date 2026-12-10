@@ -70,7 +70,12 @@ export type GenerateReportApiResult = ApiResult<GenerateReportResponse>;
 export interface ApiClientDeps {
   fetchImpl?: (input: string, init: RequestInit) => Promise<Response>;
   endpoint?: string;
+  /** 客户端等待上限；必须晚于服务端模型超时、早于平台硬上限。 */
+  timeoutMs?: number;
 }
+
+// Provider 45 秒 → 客户端 55 秒 → 部署平台约 60 秒。
+export const DEFAULT_REQUEST_TIMEOUT_MS = 55_000;
 
 interface FailureDetails {
   retryable?: boolean;
@@ -78,6 +83,8 @@ interface FailureDetails {
   requestId?: string;
   fieldErrors?: Record<string, string>;
   retryAfterSeconds?: number;
+  /** 覆盖错误码默认文案；用于区分“网络失败”和“客户端等待超时”。 */
+  message?: string;
 }
 
 interface SafeParseSchema<T> {
@@ -96,7 +103,7 @@ function failure(
   return {
     ok: false,
     code,
-    message: API_ERROR_MESSAGES[code] ?? fallbackMessage,
+    message: details.message ?? API_ERROR_MESSAGES[code] ?? fallbackMessage,
     retryable: details.retryable ?? true,
     ...(details.status !== undefined ? { status: details.status } : {}),
     ...(details.requestId !== undefined ? { requestId: details.requestId } : {}),
@@ -109,6 +116,37 @@ function failure(
 
 function defaultFetch(input: string, init: RequestInit): Promise<Response> {
   return globalThis.fetch(input, init);
+}
+
+/**
+ * 平台或网关可能先于应用返回超时/错误，且响应体不符合应用契约
+ * （例如 504 {"error":"request_timeout"}）。这里按 HTTP 状态兜底，
+ * 避免用户只看到“无法识别的内容”。
+ */
+export function failureFromHttpStatus(status: number): ApiFailureResult {
+  if (status === 504) {
+    return failure("MODEL_TIMEOUT", "模型响应超时，请重试。", { retryable: true, status });
+  }
+  if (status === 502 || status === 503) {
+    return failure("MODEL_ERROR", "模型服务暂时不可用，请重试。", {
+      retryable: true,
+      status,
+    });
+  }
+  if (status === 429) {
+    return failure("RATE_LIMITED", "请求过于频繁，请稍后再试。", { retryable: true, status });
+  }
+  if (status === 408) {
+    return failure("NETWORK_ERROR", "请求超时，请检查网络后重试。", {
+      retryable: true,
+      status,
+      message: "请求超时，请检查网络后重试。",
+    });
+  }
+  return failure("INTERNAL_ERROR", "服务暂时不可用，请稍后重试。", {
+    retryable: status >= 500,
+    status,
+  });
 }
 
 async function postValidated<TRequest extends { requestId: string }, TResponse>(
@@ -125,28 +163,49 @@ async function postValidated<TRequest extends { requestId: string }, TResponse>(
   }
 
   const fetchImpl = deps.fetchImpl ?? defaultFetch;
-  let response: Response;
-  try {
-    response = await fetchImpl(deps.endpoint ?? endpoint, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-request-id": parsedRequest.data.requestId,
-      },
-      body: JSON.stringify(parsedRequest.data),
-    });
-  } catch {
-    return failure(API_CLIENT_ERRORS.network, fallbackMessage, { retryable: true });
-  }
+  const controller = new AbortController();
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
+  let response: Response;
   let payload: unknown;
   try {
-    payload = await response.json();
-  } catch {
-    return failure(API_CLIENT_ERRORS.invalidResponse, fallbackMessage, {
-      retryable: true,
-      status: response.status,
-    });
+    try {
+      response = await fetchImpl(deps.endpoint ?? endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-request-id": parsedRequest.data.requestId,
+        },
+        body: JSON.stringify(parsedRequest.data),
+        signal: controller.signal,
+      });
+    } catch {
+      return failure(API_CLIENT_ERRORS.network, fallbackMessage, {
+        retryable: true,
+        ...(controller.signal.aborted
+          ? { message: "请求超时，请检查网络后重试。" }
+          : {}),
+      });
+    }
+
+    try {
+      payload = await response.json();
+    } catch {
+      if (controller.signal.aborted) {
+        return failure(API_CLIENT_ERRORS.network, fallbackMessage, {
+          retryable: true,
+          message: "请求超时，请检查网络后重试。",
+        });
+      }
+      if (!response.ok) return failureFromHttpStatus(response.status);
+      return failure(API_CLIENT_ERRORS.invalidResponse, fallbackMessage, {
+        retryable: true,
+        status: response.status,
+      });
+    }
+  } finally {
+    clearTimeout(timer);
   }
 
   if (isRecord(payload) && payload["ok"] === true) {
@@ -169,6 +228,7 @@ async function postValidated<TRequest extends { requestId: string }, TResponse>(
   if (isRecord(payload) && payload["ok"] === false) {
     const parsedFailure = apiFailureSchema.safeParse(payload);
     if (!parsedFailure.success) {
+      if (!response.ok) return failureFromHttpStatus(response.status);
       return failure(API_CLIENT_ERRORS.invalidResponse, fallbackMessage, {
         retryable: true,
         status: response.status,
@@ -183,6 +243,9 @@ async function postValidated<TRequest extends { requestId: string }, TResponse>(
       ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
     });
   }
+
+  // 平台/网关超时等非标准响应：按 HTTP 状态给出可诊断的错误。
+  if (!response.ok) return failureFromHttpStatus(response.status);
 
   return failure(API_CLIENT_ERRORS.invalidResponse, fallbackMessage, {
     retryable: true,

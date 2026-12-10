@@ -14,10 +14,17 @@ export class LlmProviderError extends Error {
   }
 }
 
+export interface LlmCompleteInput {
+  system: string;
+  user: string;
+  /** 输出 token 上限；不传时使用 DEFAULT_MAX_OUTPUT_TOKENS。 */
+  maxOutputTokens?: number;
+}
+
 export interface LlmProvider {
   readonly providerName: string;
   readonly modelAlias: string;
-  complete(input: { system: string; user: string }): Promise<string>;
+  complete(input: LlmCompleteInput): Promise<string>;
 }
 
 export interface OpenAiCompatibleConfig {
@@ -41,7 +48,8 @@ const completionSchema = z.object({
     .min(1),
 });
 
-const DEFAULT_TIMEOUT_MS = 60_000;
+const DEFAULT_TIMEOUT_MS = 25_000;
+export const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 
 export function createOpenAiCompatibleProvider(
   config: OpenAiCompatibleConfig,
@@ -62,7 +70,7 @@ export function createOpenAiCompatibleProvider(
   return {
     providerName,
     modelAlias,
-    async complete({ system, user }) {
+    async complete({ system, user, maxOutputTokens }) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
@@ -81,6 +89,7 @@ export function createOpenAiCompatibleProvider(
             temperature: 0.2,
             stream: false,
             response_format: { type: "json_object" },
+            max_tokens: maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
           }),
           signal: controller.signal,
         });

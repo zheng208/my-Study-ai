@@ -74,6 +74,24 @@ describe("生成接口 HTTP 层", () => {
     });
   });
 
+  it("整体生成超过预算时返回结构化 MODEL_TIMEOUT，而不是等待网关", async () => {
+    const hangingProvider = {
+      providerName: "test-provider",
+      modelAlias: "test-model",
+      complete: () => new Promise<string>(() => {}),
+    };
+
+    const response = await makeHandler({
+      provider: hangingProvider,
+      requestTimeoutMs: 5,
+    })(postRequest(createGenerateRequest()));
+
+    expect(response.status).toBe(504);
+    const body = await readFailure(response);
+    expect(body.error.code).toBe(API_ERROR_CODES.modelTimeout);
+    expect(body.error.retryable).toBe(true);
+  });
+
   it("回显合法请求 ID，非法请求头不进入响应", async () => {
     const handler = makeHandler({ requestId: undefined });
     const echoed = await handler(postRequest(createGenerateRequest(), { "x-request-id": "trace-123" }));

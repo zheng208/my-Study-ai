@@ -29,6 +29,22 @@ function navKey(pathname: string): string {
   return "";
 }
 
+/**
+ * 真实会话使用 /practice/:sessionId、/report/:sessionId、/compare/:sessionId。
+ * 全局导航必须留在当前会话内，不能把用户带回固定示例页。
+ */
+function sessionNavItems(pathname: string, search: string) {
+  const match = /^\/(practice|report|compare)\/([^/]+)/.exec(pathname);
+  const sessionId = match?.[2];
+  if (!sessionId) return navItems;
+  const round = /[?&]round=2(?:&|$)/.test(search) ? "2" : "1";
+  return navItems.map((item) => {
+    if (item.key === "practice") return { ...item, to: `/practice/${sessionId}` };
+    if (item.key === "report") return { ...item, to: `/report/${sessionId}?round=${round}` };
+    return item;
+  });
+}
+
 export function AppLayout({ children, action = { kind: "help" } }: AppLayoutProps) {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -37,6 +53,7 @@ export function AppLayout({ children, action = { kind: "help" } }: AppLayoutProp
   const menuRef = useRef<HTMLElement>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
   const currentKey = navKey(location.pathname);
+  const activeNavItems = sessionNavItems(location.pathname, location.search);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -78,7 +95,7 @@ export function AppLayout({ children, action = { kind: "help" } }: AppLayoutProp
           <span className="brand-en">DEFENSE LOOP</span>
         </Link>
         <nav className="topnav" aria-label="主要导航">
-          {navItems.map((item) => {
+          {activeNavItems.map((item) => {
             const active = item.key === currentKey;
             return (
               <Link
@@ -126,17 +143,15 @@ export function AppLayout({ children, action = { kind: "help" } }: AppLayoutProp
         aria-label="移动端主要导航"
         hidden={!menuOpen}
       >
-        {navItems
-          .filter((item) => item.key !== "privacy")
-          .map((item) => (
-            <Link
-              key={item.key}
-              to={item.to}
-              aria-current={item.key === currentKey ? "page" : undefined}
-            >
-              {item.label}
-            </Link>
-          ))}
+        {activeNavItems.map((item) => (
+          <Link
+            key={item.key}
+            to={item.to}
+            aria-current={item.key === currentKey ? "page" : undefined}
+          >
+            {item.label}
+          </Link>
+        ))}
         <button className="mobile-help-trigger" type="button" onClick={openHelp}>
           使用帮助
         </button>

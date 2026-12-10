@@ -1,4 +1,5 @@
-export const DEFAULT_LLM_TIMEOUT_MS = 60_000;
+// 实测部署平台网关约 30 秒即返回 504，必须更早结束模型调用才能返回应用结构化错误。
+export const DEFAULT_LLM_TIMEOUT_MS = 25_000;
 const MIN_LLM_TIMEOUT_MS = 1_000;
 const MAX_LLM_TIMEOUT_MS = 120_000;
 

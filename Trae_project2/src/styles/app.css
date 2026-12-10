@@ -1,3 +1,57 @@
+/* 文本材料导入：浏览器本地读取，不发起上传请求 */
+.material-upload {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+
+.material-upload-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.material-upload-hint {
+  margin: 3px 0 0;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.material-upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.material-upload-state {
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+
+.file-input-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.route-loading {
+  padding: 80px 0;
+  color: var(--ink-secondary);
+  font-size: 14px;
+}
+
 @media (max-width: 767px) {
   .report-heading {
     display: block;
@@ -14,5 +68,9 @@
 
   .report-heading > div > p:last-child {
     font-size: 14px;
+  }
+
+  .material-upload-row {
+    align-items: flex-start;
   }
 }

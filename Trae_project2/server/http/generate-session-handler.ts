@@ -16,9 +16,31 @@ export interface GenerateSessionHandlerDeps {
   now?: () => Date;
   requestId?: (request: Request) => string;
   maxBodyChars?: number;
+  /** 整个生成流程（含一次修复调用）的总预算；必须早于部署网关超时。 */
+  requestTimeoutMs?: number;
 }
 
 const DEFAULT_MAX_BODY_CHARS = 100_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 25_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new LlmProviderError("timeout", "模型请求超时")),
+      timeoutMs,
+    );
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 export type GenerateSessionHandler = (request: Request) => Promise<Response>;
 
@@ -29,6 +51,7 @@ export function createGenerateSessionHandler(
   const requestIdFor =
     deps.requestId ?? ((request: Request) => resolveRequestId(request.headers.get("x-request-id")));
   const maxBodyChars = deps.maxBodyChars ?? DEFAULT_MAX_BODY_CHARS;
+  const requestTimeoutMs = deps.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
   return async function handle(request: Request): Promise<Response> {
     const requestId = requestIdFor(request);
@@ -117,11 +140,14 @@ export function createGenerateSessionHandler(
     }
 
     try {
-      const result = await generateQuestionSet(parsed.data, deps.provider, {
-        scoringVersion: deps.scoringVersion,
-        promptVersion: deps.promptVersion ?? PROMPT_VERSION,
-        now,
-      });
+      const result = await withTimeout(
+        generateQuestionSet(parsed.data, deps.provider, {
+          scoringVersion: deps.scoringVersion,
+          promptVersion: deps.promptVersion ?? PROMPT_VERSION,
+          now,
+        }),
+        requestTimeoutMs,
+      );
 
       if (!result.ok) {
         return failureResponse(

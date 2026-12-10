@@ -41,12 +41,15 @@ function App() {
     while(!done) {
       const { done: doneFlag, value } = await reader.read()
       done = doneFlag
-      const chunkValue = buffer + decoder.decode(value)  // 那一滴水
-      buffer = ''
+      // stream: true 让解码器缓存被切断的多字节字符（如中文）
+      const chunkValue = buffer + decoder.decode(value, { stream: true })  // 那一滴水
 
-      const lines = chunkValue.split('\n').filter(line => line.startsWith('data: '))
+      const lines = chunkValue.split('\n')
+      buffer = lines.pop()  // 最后一行可能不完整，留到下一轮拼接
+
       for (let i = 0; i < lines.length; i++) {
-        const line = lines[i]
+        const line = lines[i].trim()  // 去掉行尾 \r
+        if (!line.startsWith('data: ')) continue
         const incoming = line.slice(6)
         if (incoming == '[DONE]') {
           done = true

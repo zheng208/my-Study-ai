@@ -153,16 +153,87 @@ describe("生成接口客户端", () => {
     });
   });
 
-  it("非 JSON 响应映射为 INVALID_RESPONSE", async () => {
+  it("非 JSON 响应按 HTTP 状态兜底，而不是笼统的 INVALID_RESPONSE", async () => {
     const result = await requestGenerateSession(createGenerateRequest(), {
       fetchImpl: async () => new Response("<html>error</html>", { status: 502 }),
     });
 
     expect(result).toMatchObject({
       ok: false,
-      code: API_CLIENT_ERRORS.invalidResponse,
+      code: "MODEL_ERROR",
+      retryable: true,
       status: 502,
     });
+  });
+
+  it("平台 504 request_timeout 映射为可重试的 MODEL_TIMEOUT", async () => {
+    const result = await requestGenerateSession(createGenerateRequest(), {
+      fetchImpl: async () => jsonResponse({ error: "request_timeout" }, 504),
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      code: "MODEL_TIMEOUT",
+      retryable: true,
+      status: 504,
+    });
+    if (result.ok) return;
+    expect(result.message).toContain("超时");
+  });
+
+  it("网关 503 与 408 有明确错误映射", async () => {
+    const unavailable = await requestGenerateSession(createGenerateRequest(), {
+      fetchImpl: async () => new Response("upstream unavailable", { status: 503 }),
+    });
+    expect(unavailable).toMatchObject({ ok: false, code: "MODEL_ERROR", retryable: true });
+
+    const requestTimeout = await requestGenerateSession(createGenerateRequest(), {
+      fetchImpl: async () => new Response("timeout", { status: 408 }),
+    });
+    expect(requestTimeout).toMatchObject({
+      ok: false,
+      code: "NETWORK_ERROR",
+      retryable: true,
+      status: 408,
+    });
+  });
+
+  it("应用已返回的结构化错误不会被状态码兜底覆盖", async () => {
+    const result = await requestGenerateSession(createGenerateRequest(), {
+      fetchImpl: async () =>
+        jsonResponse(
+          {
+            ok: false,
+            error: { code: "RATE_LIMITED", message: "稍后再试", retryable: true },
+            meta: { requestId: "req-rate" },
+          },
+          429,
+        ),
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "RATE_LIMITED", requestId: "req-rate" });
+  });
+
+  it("客户端等待超时映射为 NETWORK_ERROR 并提示重试", async () => {
+    const hangingFetch = (_input: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+
+    const result = await requestGenerateSession(createGenerateRequest(), {
+      fetchImpl: hangingFetch,
+      timeoutMs: 5,
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      code: API_CLIENT_ERRORS.network,
+      retryable: true,
+    });
+    if (result.ok) return;
+    expect(result.message).toContain("请求超时");
   });
 
   it("成功体不符合契约时映射为 INVALID_RESPONSE", async () => {
@@ -180,7 +251,7 @@ describe("生成接口客户端", () => {
 
   it("失败体结构不合法或无法判定 ok 时映射为 INVALID_RESPONSE", async () => {
     const brokenFailure = await requestGenerateSession(createGenerateRequest(), {
-      fetchImpl: async () => jsonResponse({ ok: false, error: { code: "X" } }, 500),
+      fetchImpl: async () => jsonResponse({ ok: false, error: { code: "X" } }, 200),
     });
     expect(brokenFailure).toMatchObject({ ok: false, code: API_CLIENT_ERRORS.invalidResponse });
 
@@ -188,6 +259,18 @@ describe("生成接口客户端", () => {
       fetchImpl: async () => jsonResponse({ hello: "world" }),
     });
     expect(unknown).toMatchObject({ ok: false, code: API_CLIENT_ERRORS.invalidResponse });
+  });
+
+  it("服务端 5xx 且响应体不符合契约时按状态码映射为 INTERNAL_ERROR", async () => {
+    const result = await requestGenerateSession(createGenerateRequest(), {
+      fetchImpl: async () => jsonResponse({ ok: false, error: { code: "X" } }, 500),
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "INTERNAL_ERROR",
+      retryable: true,
+      status: 500,
+    });
   });
 
   it("未注入 fetch 时使用全局 fetch", async () => {

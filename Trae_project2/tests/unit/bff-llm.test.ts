@@ -41,6 +41,10 @@ const baseConfig = {
 };
 
 describe("模型环境变量", () => {
+  it("默认超时早于部署平台硬上限", () => {
+    expect(DEFAULT_LLM_TIMEOUT_MS).toBe(25_000);
+  });
+
   it("缺少必需配置时返回 null，不猜测默认值", () => {
     expect(readLlmEnv({})).toBeNull();
     expect(readLlmEnv({ LLM_BASE_URL: "https://x", LLM_MODEL: "m" })).toBeNull();
@@ -127,8 +131,22 @@ describe("OpenAI 兼容 Provider", () => {
     expect(provider.modelAlias).toBe("model-a");
     expect(calls[0]?.url).toBe("https://llm.example.com/v1/chat/completions");
     expect(calls[0]?.init.headers).toMatchObject({ authorization: "Bearer secret-key" });
-    const body = JSON.parse(String(calls[0]?.init.body)) as { model: string; stream: boolean };
-    expect(body).toMatchObject({ model: "model-a", stream: false });
+    const body = JSON.parse(String(calls[0]?.init.body)) as {
+      model: string;
+      stream: boolean;
+      max_tokens: number;
+    };
+    expect(body).toMatchObject({ model: "model-a", stream: false, max_tokens: 4096 });
+  });
+
+  it("支持自定义输出上限，默认 4096", async () => {
+    const { fetchImpl, calls } = recordingFetch(
+      jsonResponse({ choices: [{ message: { content: "ok" } }] }),
+    );
+    const provider = createOpenAiCompatibleProvider(baseConfig, fetchImpl);
+    await provider.complete({ system: "s", user: "u", maxOutputTokens: 6000 });
+    const body = JSON.parse(String(calls[0]?.init.body)) as { max_tokens: number };
+    expect(body.max_tokens).toBe(6000);
   });
 
   it("配置不完整时拒绝创建，避免无密钥请求", () => {
