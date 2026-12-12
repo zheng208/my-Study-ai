@@ -1,4 +1,7 @@
 import express from 'express'
+import { DirFiles } from './tools'
+
+
 
 const app = express()
 // 跨域问题
@@ -35,7 +38,7 @@ app.post('/chat',async (req,res) => {
             }]
 
     })
-    console.log(response.data.messages.tool_calls[0].function.name)
+    // console.log(response.data.messages.tool_calls[0].function.name)
     const reply = response.data.messages.thinking
     if(response.data.messages.tool_calls &&
         response.data.messages.tool_calls.length > 0
@@ -51,13 +54,20 @@ app.post('/chat',async (req,res) => {
             messages,
             stream:false,
         })
-        }
+        console.log(result.data.messages.content)
+        res.json({
+            reply:reply,
+            msg:result.data.message.content
+        })
+        }   
+        return
     }
-
-
-
     res.json({
-        question,
-        answer:'这是一个回答'
+        reply:reply,
+        msg:response.data.message.content
     })
+})
+
+app.listen(3000,()=>{
+    console.log('server is running at http://localhost:3000')
 })
