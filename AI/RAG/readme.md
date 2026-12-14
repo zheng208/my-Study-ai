@@ -1,0 +1,21 @@
+# RAG(Retrieval-Augmented Generation)生成式检索增强
+- 大模型维护了一个高维空间，在空间中存放的是向量
+
+- 本地知识库：向量数据库，将自然语言文本转换为向量，存储在数据库中，然后用户的问题也要处理成向量，做向量相似度计算（余弦相似度，欧氏距离等），找到最相似的向量，作为答案
+
+- 模型的上下文窗口限制: 模型只能处理最近的上下文，不能处理远距离的上下文
+    messages:[{"role":"user","content":"问题1"}]
+    messages:[{"role":"user","content":"问题1"},
+    {"role":"assistant","content":"回答1"}]，
+    messages:[{"role":"user","content":"问题1"},
+    {"role":"assistant","content":"回答1"},
+    {"role":"user","content":"问题2"}]，
+    messages:[{"role":"user","content":"问题1"},
+    {"role":"assistant","content":"回答1"},
+    {"role":"user","content":"问题2"},
+    {"role":"assistant","content":"回答2"}]，
+
+
+## 训练
+1. 全量训练
+2. 增量训练(微调)

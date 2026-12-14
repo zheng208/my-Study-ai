@@ -17,6 +17,7 @@ function App() {
             })
         })
         const data = await response.json()
+        setResult(data.msg)
         console.log(data)
     }
   return (
