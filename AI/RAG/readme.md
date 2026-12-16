@@ -23,3 +23,6 @@
 # ollama
 1. 通过http请求调用ollama模型
 2. 要将ollama的各种其他功能发挥出来，需要使用ollama 的sdk
+
+# vectra
+- 一个本地的轻量级的向量数据库
