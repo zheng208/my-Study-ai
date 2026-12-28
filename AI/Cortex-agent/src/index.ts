@@ -1,8 +1,10 @@
 import 'dotenv/config'
-import {streamText,type ModelMessage}from 'ai'
+import {streamText,stepCountIs,type ModelMessage}from 'ai'
 import {createOpenAI} from '@ai-sdk/openai'
 import {createMockModel} from './mock-model.ts'
 import {createInterface} from 'node:readline'
+import {weatherTool} from './tools/utility-tools.ts'
+import {agentLoop} from './agent/loop.ts'
 
 
 
@@ -19,6 +21,10 @@ const rl = createInterface({
   output: process.stdout,//输出到标准输出
 })
 const messages:ModelMessage[] = []
+//
+const tools={get_weather:weatherTool}
+//
+const SYSTEM='你是一个Cortex-agent,一个专注于软件开发的AI助手。你说话简洁直接，喜欢用代码示例来解决问题。如果用户的问题不够清晰，你会反问而不是瞎猜'
 
 function ask(){
     rl.question('\nYou:',async(input)=>{
@@ -28,19 +34,9 @@ function ask(){
             return
         }
         messages.push({role:'user',content:trimmed})
-        const result=streamText({
-            model:model as any,
-            system:'你是一个Cortex-agent,一个专注于软件开发的AI助手。你说话简洁直接，喜欢用代码示例来解决问题。如果用户的问题不够清晰，你会反问而不是瞎猜',
-            messages
-        })
-        process.stdout.write('Assistant:')
-        let fullResponse=''
-        for await (const chunk of result.textStream) {
-            process.stdout.write(chunk)
-            fullResponse+=chunk
-        }
-        console.log()
-        messages.push({role:'assistant',content:fullResponse})
+
+        await agentLoop(model,tools,messages,SYSTEM)// 自己定义的循环函数
+        
         ask()
     })
 }
