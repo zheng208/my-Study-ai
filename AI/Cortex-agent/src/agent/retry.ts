@@ -1,6 +1,6 @@
 // 请求重试机制
 export function isRetryable(error: unknown): boolean {
-  if (!(error instanceof Error)) return false
+  if (!(error instanceof Error)) return false // 非错误类型，不重试
 
   const message = error.message || ''
 
