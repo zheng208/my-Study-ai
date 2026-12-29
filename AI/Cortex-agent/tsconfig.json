@@ -5,6 +5,8 @@
     "module": "es2022",
     "target": "es2022",
     "strict": true,
+    "types": ["node"],
+    "skipLibCheck": true,
     "moduleResolution": "bundler",
     "esModuleInterop": true,
     "allowImportingTsExtensions": true,

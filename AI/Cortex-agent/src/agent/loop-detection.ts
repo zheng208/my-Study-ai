@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'//node中自带的crypto模块
 export interface ToolCallRecord{
     toolName:string
     argsHash:string
-    resultHash:string
+    resultHash?:string
     timestamp:number
 }
 
@@ -36,8 +36,35 @@ function hashToolCall(toolName:string,params:unknown):string{
     return `${toolName}:${hash(stableStringify(params))}`
 }
 
+function hashResult(result:unknown):string{
+    return hash(stableStringify(result))
+}
+
 //工具调用历史记录
 const history:ToolCallRecord[]=[]
+export function recordCall(toolName: string, params: unknown) { // 往history数组中存入历史调用
+  history.push({
+    toolName,
+    argsHash: hashToolCall(toolName, params),
+    timestamp: Date.now(),
+  })
+  if (history.length > HISTORY_SIZE) history.shift()
+}
+
+export function recordResult(toolName: string, params: unknown, result: unknown) { // 将工具函数的结果处理成hash值
+  const argsHash = hashToolCall(toolName, params)
+  const resultH = hashResult(result)
+  for (let i = history.length - 1; i >= 0;i--) {
+    if (history[i].toolName === toolName && history[i].argsHash === argsHash && !history[i].resultHash) {
+      history[i].resultHash = resultH
+      break
+    }
+  }
+}
+
+export function resetHistory() {
+  history.length = 0
+}
 // 检测器
 
 function getNoProgressStreak(toolName: string, argsHash: string): number {  // 获取无进展的次数

@@ -1,54 +1,123 @@
-import {streamText,type ModelMessage}from 'ai'
+import { streamText, type ModelMessage } from 'ai'
+import { detect, recordCall, recordResult, resetHistory } from './loop-detection.ts'
+import { sleep, calculateDelay, isRetryable } from './retry.ts'
 
-const MAX_STEPS=10 // 最大循环次数
+
+const MAX_STEPS = 50  // 最大循环次数
+const MAX_RETRIES = 3  // 最大重试次数
 
 export async function agentLoop(
-    model:any,
-    tools:any,
-    messages:ModelMessage[],
-    system:string,
-){
-    let step=0// 当前循环次数
+  model: any,
+  tools: any,
+  messages: ModelMessage[],
+  system: string,
+) {
+  let step = 0  // 当前循环次数
+  resetHistory()
 
-    while(step<MAX_STEPS){
-        step++
-        console.log(`\n第${step}轮循环`)
-        const result=streamText({
-            model:model as any,
-            system,
-            messages,
-            tools,
+  while (step < MAX_STEPS) {
+    step++
+    console.log(`\n ----step ${step} ----`);
+
+    // const result = streamText({
+    //   model: model as any,
+    //   system,
+    //   messages,
+    //   tools,
+    //   maxRetries: 0
+    // })
+
+    let hasToolCall = false
+    let fullText = ''
+    let shouldBreak = false
+    let lastToolCall: { name: string, input: unknown } | null = null
+    let stepResponse: Awaited<ReturnType<typeof streamText>['response']>
+
+    // 步骤重试
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const result = streamText({
+          model: model as any,
+          system,
+          messages,
+          tools,
+          maxRetries: 0
         })
-        let hasToolCall=false
-        let fullText=''
+
         for await (const part of result.fullStream) {
-            switch(part.type){
-                case 'text-delta': //模型没有要调用工具，直接输出文本
-                    process.stdout.write(part.text)
-                    fullText+=part.text
-                    break
-                case 'tool-call': //模型调用了工具
-                    console.log(`\n[调用工具:${part.toolName}(${JSON.stringify(part.input)})]`)
-                    hasToolCall=true
-                    break
-                case 'tool-result'://工具返回了结果
-                    console.log(`\n[结果:${JSON.stringify(part.output)}]`)
-                    break
-            }
+          switch (part.type) {
+            case 'text-delta':    // 模型没有要调用工具，直接输出文本
+              process.stdout.write(part.text)
+              fullText += part.text
+              break;
+            case 'tool-call':     // 模型调用了工具
+              console.log(`\n [调用：${part.toolName}(${JSON.stringify(part.input)})]`)
+              hasToolCall = true
+              lastToolCall = { name: part.toolName, input: part.input }
+
+              const detection = detect(part.toolName, part.input)
+              if (detection.stuck) {  // 死循环了
+                console.log(`  ${detection.messages}`);
+                if (detection.level === 'critical') {
+                  shouldBreak = true
+                } else {
+                  messages.push({
+                    role: 'user',
+                    content: `[系统提醒] ${detection.messages}。请换个思路解决问题，不要重复同样的操作。`
+                  })
+                }
+
+              }
+
+              recordCall(part.toolName, part.input)   // 记录调用
+
+              break;
+            case 'tool-result': // 工具返回了结果
+              console.log(`\n [结果：${JSON.stringify(part.output)}]`)
+              if (lastToolCall) {
+                recordResult(lastToolCall.name, lastToolCall.input, part.output)
+              }
+              break;
+          }
         }
-        //拿到这一步的完整结果，追加到消息历史中
-        const stepMessage=await result.response
-        messages.push(...stepMessage.messages)
-        
-        // 退出条件：模型没有调用工具，也没有调用工具，或者调用工具后没有返回结果
-        if(!hasToolCall){
-            if(fullText) console.log()
-            break
-        }
-        //如果还有工具调用
-        console.log(`\n[模型还在工作，进行下一步]`)
+
+        stepResponse = await result.response  // 等待模型返回完整结果
+        break
+      } catch (error) {
+        if (attempt > MAX_RETRIES || !isRetryable(error)) throw error
+        const delay = calculateDelay(attempt)
+        console.log(`[重试] 第${attempt}次失败，延迟 ${delay}ms后重试执行`);
+        await sleep(delay)
+        hasToolCall = false
+        fullText = ''
+        shouldBreak = false
+        lastToolCall = null
+      }
     }
-    if(step>=MAX_STEPS){
-        console.log(`\n[循环次数超过最大限制${MAX_STEPS}]，退出循环`)
+
+
+    if (shouldBreak) {
+      console.log(`\n [死循环检测触发，Agent已停止]`);
+      break
     }
+
+    // 拿到这一步的完整结果，追加到消息历史
+    const stepMessages = stepResponse.messages
+    messages.push(...stepMessages)
+
+    // 退出条件：模型没有再需要调用的工具了
+    if (!hasToolCall) {
+      if (fullText) console.log();
+      break
+    }
+
+    // 如果还有工具调用
+    console.log(' → 模型还在工作，继续下一步... ');
+
+  }
+
+  if (step >= MAX_STEPS) {
+    console.log('\n [达到最大步骤限制，强制停止]');
+  }
+
 }
