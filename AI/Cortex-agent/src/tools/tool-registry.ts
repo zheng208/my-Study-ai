@@ -10,7 +10,19 @@ export interface ToolDefintion {
     execute:(input:any)=>Promise<unknown>
 }
 
-const DEFAULT_MAX_RESULT_CHARS=3000
+const DEFAULT_MAX_RESULT_CHARS=3000//默认最大返回字符数
+
+export function truncateResult(text:string,maxChars:number=DEFAULT_MAX_RESULT_CHARS){
+    if(text.length<=maxChars){
+        return text
+    }
+    const headSize=Math.floor(maxChars*0.6)
+    const tailSize=Math.floor(maxChars*0.4)
+    const head=text.substring(0,headSize)
+    const tail=text.substring(-tailSize)
+    const dropped=text.length-headSize-tailSize
+    return `${head}\n\n...[省略了${dropped}个字符]...\n\n${tail}`
+}
 
 export class ToolRegistry {
     private tools = new Map<string,ToolDefintion>()//工具注册表
@@ -38,9 +50,10 @@ export class ToolRegistry {
                 execute:async(input:any)=>{
                     const raw=await executeFn(input)
                     const text=typeof raw==='string'?raw:JSON.stringify(raw,null,2)
-                    return text
+                    return truncateResult(text,maxChars)
                 },
             }
         }
+        return result
     }
 }
