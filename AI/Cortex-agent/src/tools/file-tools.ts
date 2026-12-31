@@ -1,4 +1,4 @@
-import {readFileSync, writeFileSync,readdirSync,statSync} from 'node:fs'
+import {readFileSync, writeFileSync,readdirSync,statSync,unlinkSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 import {type ToolDefintion} from './tool-registry.ts'
 
@@ -16,7 +16,7 @@ export const readFileTool:ToolDefintion={
         additionalProperties:false,
     },
     isReadOnly:true,
-    maxResultChars:500, //生产环境50000+
+    maxResultChars:50000, //生产环境50000+
     isConcurrecySafe:true,
     execute:async(path:any)=>{
         const content=readFileSync(resolve(path),'utf-8')
